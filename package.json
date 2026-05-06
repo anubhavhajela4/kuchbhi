@@ -1,0 +1,14 @@
+{
+  "name": "cpjourney",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@9.15.0",
+  "scripts": {
+    "dev:web": "pnpm --filter @cpjourney/web dev",
+    "build:web": "pnpm --filter @cpjourney/web build",
+    "lint:web": "pnpm --filter @cpjourney/web lint",
+    "dev:api": "cd services/api && go run ./cmd/api",
+    "dev:worker": "cd services/api && go run ./cmd/worker",
+    "test:api": "cd services/api && go test ./..."
+  }
+}
