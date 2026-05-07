@@ -80,6 +80,27 @@ export type DailyPlan = {
   items: DailyPlanItem[];
 };
 
+export type RatingPoint = {
+  label: string;
+  rating: number;
+};
+
+export type ActivityPoint = {
+  label: string;
+  solved: number;
+  attempted: number;
+};
+
+export type PlatformSolved = {
+  platform: Platform;
+  solved: number;
+};
+
+export type TopicRadarPoint = {
+  topic: string;
+  score: number;
+};
+
 export type DashboardResponse = {
   user: AuthUser;
   profiles: ConnectedProfile[];
@@ -88,4 +109,8 @@ export type DashboardResponse = {
   strongTopics: TopicSignal[];
   weakTopics: TopicSignal[];
   todayPlan: DailyPlan;
+  ratingHistory: RatingPoint[];
+  activityTrend: ActivityPoint[];
+  platformSolved: PlatformSolved[];
+  topicRadar: TopicRadarPoint[];
 };

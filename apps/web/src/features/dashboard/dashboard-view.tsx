@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useState } from "react";
+import type { ReactNode } from "react";
+import { FormEvent, useMemo, useState } from "react";
 import {
   Activity,
   ArrowRight,
@@ -12,6 +13,22 @@ import {
   Route,
   Trash2,
 } from "lucide-react";
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  PolarAngleAxis,
+  PolarGrid,
+  Radar,
+  RadarChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 
 import { dashboardPreview } from "@/features/dashboard/mock-data";
 import type { ConnectedProfile, Platform } from "@/types/api";
@@ -20,6 +37,12 @@ const platformLabels: Record<Platform, string> = {
   codeforces: "Codeforces",
   leetcode: "LeetCode",
   codechef: "CodeChef",
+};
+
+const platformColors: Record<Platform, string> = {
+  codeforces: "#adc6ff",
+  leetcode: "#2fd9f4",
+  codechef: "#ddb7ff",
 };
 
 const nextSections = [
@@ -58,6 +81,11 @@ export function DashboardView() {
   const [platform, setPlatform] = useState<Platform>("codeforces");
   const [handle, setHandle] = useState("");
 
+  const activeProfiles = useMemo(
+    () => profiles.filter((profile) => profile.status === "active").length,
+    [profiles],
+  );
+
   function handleAddProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
@@ -91,60 +119,221 @@ export function DashboardView() {
 
   return (
     <div className="space-y-6">
-      <section className="glass-panel overflow-hidden rounded-xl shadow-glow">
-        <div className="grid gap-6 p-5 lg:grid-cols-[1fr_360px] lg:p-6">
-          <div>
-            <p className="font-mono text-[11px] uppercase text-tertiary">
-              profile command center
+      <section className="grid gap-6 xl:grid-cols-[1fr_360px]">
+        <div className="glass-panel overflow-hidden rounded-xl shadow-glow">
+          <div className="grid gap-5 p-5 lg:grid-cols-[1fr_320px]">
+            <div>
+              <p className="font-mono text-[11px] uppercase text-tertiary">
+                profile command center
+              </p>
+              <h1 className="mt-3 max-w-2xl text-3xl font-bold leading-tight sm:text-4xl">
+                Competitive profile overview
+              </h1>
+              <p className="mt-4 max-w-2xl text-sm leading-6 text-muted-foreground">
+                Mocked dashboard data is rendered in the same shapes expected from
+                the Go API. Charts will later consume backend responses without
+                moving analytics logic into React.
+              </p>
+              <div className="mt-5 grid gap-3 sm:grid-cols-4">
+                {dashboardPreview.metrics.map((metric) => (
+                  <MetricTile
+                    key={metric.label}
+                    label={metric.label}
+                    value={metric.value}
+                    detail={metric.detail}
+                  />
+                ))}
+              </div>
+            </div>
+
+            <form
+              className="rounded-lg border border-white/10 bg-black/40 p-4"
+              onSubmit={handleAddProfile}
+            >
+              <p className="mb-4 font-mono text-[11px] uppercase text-primary">
+                connect profile
+              </p>
+              <label className="block text-sm font-medium">
+                Platform
+                <select
+                  className="focus-ring mt-2 h-10 w-full rounded-md border border-white/10 bg-black px-3 text-sm"
+                  value={platform}
+                  onChange={(event) => setPlatform(event.target.value as Platform)}
+                >
+                  <option value="codeforces">Codeforces</option>
+                  <option value="leetcode">LeetCode</option>
+                  <option value="codechef">CodeChef</option>
+                </select>
+              </label>
+              <label className="mt-3 block text-sm font-medium">
+                Handle
+                <input
+                  className="focus-ring mt-2 h-10 w-full rounded-md border border-white/10 bg-black px-3 font-mono text-sm"
+                  value={handle}
+                  onChange={(event) => setHandle(event.target.value)}
+                  placeholder="tourist"
+                  required
+                />
+              </label>
+              <button
+                className="mt-4 flex h-10 w-full items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-bold text-primary-foreground shadow-glow"
+                type="submit"
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                Save profile
+              </button>
+            </form>
+          </div>
+        </div>
+
+        <div className="glass-panel rounded-xl p-4">
+          <p className="font-mono text-[11px] uppercase text-tertiary">
+            sync status
+          </p>
+          <div className="mt-5 grid grid-cols-2 gap-3">
+            <MiniStat label="profiles" value={String(profiles.length)} />
+            <MiniStat label="active" value={String(activeProfiles)} />
+          </div>
+          <div className="mt-5 rounded-lg border border-white/10 bg-black/30 p-3">
+            <p className="font-mono text-[11px] uppercase text-muted-foreground">
+              next API target
             </p>
-            <h1 className="mt-3 max-w-2xl text-3xl font-bold leading-tight sm:text-4xl">
-              Connect handles first. Let the backend do the heavy lifting next.
-            </h1>
-            <p className="mt-4 max-w-2xl text-sm leading-6 text-muted-foreground">
-              This dashboard is intentionally thin: it previews connected profile
-              management and routes users toward analysis, study plan, sync, and
-              roadmap pages that will consume stable Go API responses.
+            <p className="mt-2 text-sm text-muted-foreground">
+              Replace profile local state with{" "}
+              <code className="font-mono text-primary">GET /profiles</code> and
+              chart mock data with{" "}
+              <code className="font-mono text-primary">GET /dashboard</code>.
             </p>
           </div>
-
-          <form className="rounded-lg border border-white/10 bg-black/40 p-4" onSubmit={handleAddProfile}>
-            <p className="mb-4 font-mono text-[11px] uppercase text-primary">
-              connect profile
-            </p>
-            <label className="block text-sm font-medium">
-              Platform
-              <select
-                className="focus-ring mt-2 h-10 w-full rounded-md border border-white/10 bg-black px-3 text-sm"
-                value={platform}
-                onChange={(event) => setPlatform(event.target.value as Platform)}
-              >
-                <option value="codeforces">Codeforces</option>
-                <option value="leetcode">LeetCode</option>
-                <option value="codechef">CodeChef</option>
-              </select>
-            </label>
-            <label className="mt-3 block text-sm font-medium">
-              Handle
-              <input
-                className="focus-ring mt-2 h-10 w-full rounded-md border border-white/10 bg-black px-3 font-mono text-sm"
-                value={handle}
-                onChange={(event) => setHandle(event.target.value)}
-                placeholder="tourist"
-                required
-              />
-            </label>
-            <button
-              className="mt-4 flex h-10 w-full items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-bold text-primary-foreground shadow-glow"
-              type="submit"
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              Save profile
-            </button>
-          </form>
         </div>
       </section>
 
-      <section className="grid gap-6 lg:grid-cols-[1fr_360px]">
+      <section className="grid gap-6 xl:grid-cols-[1.3fr_0.9fr]">
+        <ChartPanel
+          title="Rating trajectory"
+          eyebrow="contest performance"
+          footer="Mock trend for current rating and momentum."
+        >
+          <ResponsiveContainer height={280} width="100%">
+            <AreaChart data={dashboardPreview.ratingHistory} margin={{ left: 0, right: 8, top: 12 }}>
+              <defs>
+                <linearGradient id="ratingGradient" x1="0" x2="0" y1="0" y2="1">
+                  <stop offset="5%" stopColor="#adc6ff" stopOpacity={0.35} />
+                  <stop offset="95%" stopColor="#adc6ff" stopOpacity={0} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid stroke="rgba(255,255,255,0.07)" vertical={false} />
+              <XAxis
+                axisLine={false}
+                dataKey="label"
+                tick={{ fill: "#c2c6d6", fontSize: 11 }}
+                tickLine={false}
+              />
+              <YAxis
+                axisLine={false}
+                domain={["dataMin - 80", "dataMax + 80"]}
+                tick={{ fill: "#c2c6d6", fontSize: 11 }}
+                tickLine={false}
+                width={38}
+              />
+              <Tooltip content={<ChartTooltip />} />
+              <Area
+                dataKey="rating"
+                fill="url(#ratingGradient)"
+                stroke="#adc6ff"
+                strokeWidth={2}
+                type="monotone"
+              />
+            </AreaChart>
+          </ResponsiveContainer>
+        </ChartPanel>
+
+        <ChartPanel
+          title="Topic radar"
+          eyebrow="skill coverage"
+          footer="Scores show backend-analysis placeholders."
+        >
+          <ResponsiveContainer height={280} width="100%">
+            <RadarChart data={dashboardPreview.topicRadar}>
+              <PolarGrid stroke="rgba(255,255,255,0.1)" />
+              <PolarAngleAxis
+                dataKey="topic"
+                tick={{ fill: "#c2c6d6", fontSize: 11 }}
+              />
+              <Radar
+                dataKey="score"
+                fill="#2fd9f4"
+                fillOpacity={0.18}
+                stroke="#2fd9f4"
+                strokeWidth={2}
+              />
+              <Tooltip content={<ChartTooltip />} />
+            </RadarChart>
+          </ResponsiveContainer>
+        </ChartPanel>
+      </section>
+
+      <section className="grid gap-6 xl:grid-cols-[0.9fr_1.1fr]">
+        <ChartPanel
+          title="Platform solved"
+          eyebrow="normalized profiles"
+          footer="Each bar maps to the shared platform enum."
+        >
+          <ResponsiveContainer height={240} width="100%">
+            <BarChart data={dashboardPreview.platformSolved} margin={{ left: 0, right: 8, top: 16 }}>
+              <CartesianGrid stroke="rgba(255,255,255,0.07)" vertical={false} />
+              <XAxis
+                axisLine={false}
+                dataKey="platform"
+                tickFormatter={(value: Platform) => platformLabels[value]}
+                tick={{ fill: "#c2c6d6", fontSize: 11 }}
+                tickLine={false}
+              />
+              <YAxis
+                axisLine={false}
+                tick={{ fill: "#c2c6d6", fontSize: 11 }}
+                tickLine={false}
+                width={36}
+              />
+              <Tooltip content={<ChartTooltip />} />
+              <Bar dataKey="solved" radius={[4, 4, 0, 0]}>
+                {dashboardPreview.platformSolved.map((entry) => (
+                  <Cell fill={platformColors[entry.platform]} key={entry.platform} />
+                ))}
+              </Bar>
+            </BarChart>
+          </ResponsiveContainer>
+        </ChartPanel>
+
+        <ChartPanel
+          title="Weekly activity"
+          eyebrow="practice volume"
+          footer="Solved vs attempted preview for dashboard density."
+        >
+          <ResponsiveContainer height={240} width="100%">
+            <BarChart data={dashboardPreview.activityTrend} margin={{ left: 0, right: 8, top: 16 }}>
+              <CartesianGrid stroke="rgba(255,255,255,0.07)" vertical={false} />
+              <XAxis
+                axisLine={false}
+                dataKey="label"
+                tick={{ fill: "#c2c6d6", fontSize: 11 }}
+                tickLine={false}
+              />
+              <YAxis
+                axisLine={false}
+                tick={{ fill: "#c2c6d6", fontSize: 11 }}
+                tickLine={false}
+                width={28}
+              />
+              <Tooltip content={<ChartTooltip />} />
+              <Bar dataKey="attempted" fill="rgba(173,198,255,0.22)" radius={[4, 4, 0, 0]} />
+              <Bar dataKey="solved" fill="#2fd9f4" radius={[4, 4, 0, 0]} />
+            </BarChart>
+          </ResponsiveContainer>
+        </ChartPanel>
+      </section>
+
+      <section className="grid gap-6 xl:grid-cols-[1fr_360px]">
         <div className="glass-panel overflow-hidden rounded-xl">
           <div className="flex items-center justify-between border-b border-white/10 px-4 py-3">
             <div>
@@ -200,7 +389,7 @@ export function DashboardView() {
           </p>
           <dl className="mt-4 space-y-3 text-sm">
             <div>
-              <dt className="text-muted-foreground">List</dt>
+              <dt className="text-muted-foreground">Profiles</dt>
               <dd className="font-mono text-primary">GET /profiles</dd>
             </div>
             <div>
@@ -208,12 +397,12 @@ export function DashboardView() {
               <dd className="font-mono text-primary">POST /profiles</dd>
             </div>
             <div>
-              <dt className="text-muted-foreground">Update</dt>
-              <dd className="font-mono text-primary">PATCH /profiles/:id</dd>
+              <dt className="text-muted-foreground">Dashboard</dt>
+              <dd className="font-mono text-primary">GET /dashboard</dd>
             </div>
             <div>
-              <dt className="text-muted-foreground">Delete</dt>
-              <dd className="font-mono text-primary">DELETE /profiles/:id</dd>
+              <dt className="text-muted-foreground">Sync</dt>
+              <dd className="font-mono text-primary">POST /profiles/:id/sync</dd>
             </div>
           </dl>
         </aside>
@@ -259,6 +448,83 @@ export function DashboardView() {
           })}
         </div>
       </section>
+    </div>
+  );
+}
+
+function MetricTile({
+  detail,
+  label,
+  value,
+}: {
+  detail: string;
+  label: string;
+  value: string;
+}) {
+  return (
+    <div className="rounded-lg border border-white/10 bg-black/30 p-3">
+      <p className="font-mono text-[10px] uppercase text-muted-foreground">{label}</p>
+      <p className="mt-2 text-2xl font-bold text-foreground">{value}</p>
+      <p className="mt-1 text-xs text-muted-foreground">{detail}</p>
+    </div>
+  );
+}
+
+function MiniStat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-lg border border-white/10 bg-white/[0.03] p-3">
+      <p className="font-mono text-[10px] uppercase text-muted-foreground">{label}</p>
+      <p className="mt-2 text-3xl font-bold text-primary">{value}</p>
+    </div>
+  );
+}
+
+function ChartPanel({
+  children,
+  eyebrow,
+  footer,
+  title,
+}: {
+  children: ReactNode;
+  eyebrow: string;
+  footer: string;
+  title: string;
+}) {
+  return (
+    <div className="glass-panel overflow-hidden rounded-xl">
+      <div className="border-b border-white/10 px-4 py-3">
+        <p className="font-mono text-[11px] uppercase text-tertiary">{eyebrow}</p>
+        <h2 className="mt-1 text-lg font-semibold">{title}</h2>
+      </div>
+      <div className="p-3">{children}</div>
+      <p className="border-t border-white/10 px-4 py-3 text-xs text-muted-foreground">
+        {footer}
+      </p>
+    </div>
+  );
+}
+
+function ChartTooltip({
+  active,
+  label,
+  payload,
+}: {
+  active?: boolean;
+  label?: string;
+  payload?: Array<{ color?: string; name?: string; value?: number | string }>;
+}) {
+  if (!active || !payload?.length) {
+    return null;
+  }
+
+  return (
+    <div className="rounded-md border border-white/10 bg-black/90 px-3 py-2 text-xs shadow-glow">
+      <p className="mb-1 font-mono uppercase text-muted-foreground">{label}</p>
+      {payload.map((item) => (
+        <p className="font-mono" key={item.name} style={{ color: item.color }}>
+          {item.name}: {item.value}
+        </p>
+      ))}
     </div>
   );
 }
