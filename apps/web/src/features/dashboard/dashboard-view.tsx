@@ -128,60 +128,61 @@ export function DashboardView() {
     <div className="space-y-6">
       <section className="grid gap-6 xl:grid-cols-[1fr_380px]">
         <div className="glass-panel overflow-hidden rounded-xl shadow-glow">
-          <div className="grid min-h-[360px] gap-6 p-5 lg:grid-cols-[1fr_320px] lg:p-6">
-            <div className="flex flex-col justify-between">
+          <div className="space-y-8 p-6 lg:p-8">
+            <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
               <div>
                 <p className="font-mono text-[11px] uppercase text-tertiary">
                   your cp snapshot
                 </p>
-                <h1 className="mt-3 max-w-2xl text-3xl font-bold leading-tight sm:text-5xl">
+                <h1 className="mt-4 max-w-2xl text-4xl font-bold leading-[1.05] sm:text-5xl">
                   {dashboardPreview.coachInsight.greeting}
                 </h1>
-                <p className="mt-4 max-w-2xl text-base leading-7 text-muted-foreground">
+                <p className="mt-5 max-w-2xl text-base leading-8 text-muted-foreground">
                   {dashboardPreview.coachInsight.summary}
                 </p>
               </div>
 
-              <div className="mt-6 grid gap-3 sm:grid-cols-4">
-                {dashboardPreview.metrics.map((metric) => (
-                  <MetricTile
-                    key={metric.label}
-                    label={metric.label}
-                    value={metric.value}
-                    detail={metric.detail}
-                  />
-                ))}
+              <div className="rounded-xl border border-tertiary/20 bg-[linear-gradient(180deg,rgba(47,217,244,0.08),rgba(47,217,244,0.025))] p-5">
+                <p className="font-mono text-[11px] uppercase text-tertiary">
+                  coach insight
+                </p>
+                <h2 className="mt-4 text-2xl font-semibold leading-tight">
+                  Focus today: {dashboardPreview.coachInsight.focusTopic}
+                </h2>
+                <p className="mt-3 text-sm leading-6 text-muted-foreground">
+                  {dashboardPreview.coachInsight.action}
+                </p>
               </div>
             </div>
 
-            <div className="rounded-xl border border-tertiary/20 bg-tertiary/5 p-4">
-              <p className="font-mono text-[11px] uppercase text-tertiary">
-                coach insight
-              </p>
-              <h2 className="mt-4 text-2xl font-semibold">
-                Focus today: {dashboardPreview.coachInsight.focusTopic}
-              </h2>
-              <p className="mt-3 text-sm leading-6 text-muted-foreground">
-                {dashboardPreview.coachInsight.action}
-              </p>
-              <div className="mt-5 grid gap-2">
-                {dashboardPreview.weakTopics.map((topic) => (
-                  <TopicBar
-                    key={topic.topic}
-                    label={topic.topic}
-                    score={topic.score}
-                    tone="weak"
-                  />
-                ))}
-                {dashboardPreview.strongTopics.slice(0, 1).map((topic) => (
-                  <TopicBar
-                    key={topic.topic}
-                    label={topic.topic}
-                    score={topic.score}
-                    tone="strong"
-                  />
-                ))}
-              </div>
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              {dashboardPreview.metrics.map((metric) => (
+                <MetricTile
+                  key={metric.label}
+                  label={metric.label}
+                  value={metric.value}
+                  detail={metric.detail}
+                />
+              ))}
+            </div>
+
+            <div className="grid gap-4 rounded-xl border border-white/10 bg-black/20 p-4 md:grid-cols-3">
+              {dashboardPreview.weakTopics.map((topic) => (
+                <TopicBar
+                  key={topic.topic}
+                  label={topic.topic}
+                  score={topic.score}
+                  tone="weak"
+                />
+              ))}
+              {dashboardPreview.strongTopics.slice(0, 1).map((topic) => (
+                <TopicBar
+                  key={topic.topic}
+                  label={topic.topic}
+                  score={topic.score}
+                  tone="strong"
+                />
+              ))}
             </div>
           </div>
         </div>
@@ -479,11 +480,19 @@ function MetricTile({
   label: string;
   value: string;
 }) {
+  const valueSize = value.length > 5 ? "text-3xl" : "text-4xl";
+
   return (
-    <div className="rounded-lg border border-white/10 bg-black/30 p-3">
-      <p className="font-mono text-[10px] uppercase text-muted-foreground">{label}</p>
-      <p className="mt-2 text-2xl font-bold text-foreground">{value}</p>
-      <p className="mt-1 text-xs text-muted-foreground">{detail}</p>
+    <div className="min-h-[132px] rounded-lg border border-white/10 bg-black/30 p-4">
+      <p className="font-mono text-[10px] uppercase leading-5 text-muted-foreground">
+        {label}
+      </p>
+      <p className={`mt-3 font-bold leading-none text-foreground ${valueSize}`}>
+        {value}
+      </p>
+      <p className="mt-3 max-w-[11rem] text-sm leading-5 text-muted-foreground">
+        {detail}
+      </p>
     </div>
   );
 }
@@ -501,11 +510,11 @@ function TopicBar({
 
   return (
     <div>
-      <div className="flex items-center justify-between gap-3 text-xs">
-        <span className="font-medium capitalize">{label}</span>
+      <div className="flex items-center justify-between gap-3 text-sm">
+        <span className="font-semibold capitalize">{label}</span>
         <span className="font-mono text-muted-foreground">{score}</span>
       </div>
-      <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/10">
+      <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-white/10">
         <div
           className="h-full rounded-full"
           style={{ backgroundColor: color, width: `${score}%` }}
