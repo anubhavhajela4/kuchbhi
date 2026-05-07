@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "CP Journey Analyzer",
+  title: "CodePulse",
   description: "Backend-driven competitive programming analytics and planning.",
 };
 
