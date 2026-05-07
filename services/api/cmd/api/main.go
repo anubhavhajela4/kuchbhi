@@ -10,15 +10,16 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/bootstrap"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/config"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/db"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/server"
-	"github.com/joho/godotenv"
 )
 
 func main() {
-	// Load environment variables from .env
-	godotenv.Load()
+	if err := bootstrap.LoadEnv(); err != nil {
+		panic(err)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -27,9 +28,11 @@ func main() {
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 
-	// Connect to PostgreSQL
-	database := db.Connect(cfg.DatabaseURL, logger)
-	defer database.Close()
+	// Check PostgreSQL connectivity at startup.
+	if err := db.CheckConnectivity(ctx, cfg.DatabaseURL); err != nil {
+		logger.Error("database startup failed", "error", err)
+		os.Exit(1)
+	}
 
 	httpServer := &http.Server{
 		Addr:              cfg.HTTPAddr,

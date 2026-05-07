@@ -2,24 +2,21 @@ package db
 
 import (
 	"context"
-	"log/slog"
+	"fmt"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func Connect(databaseURL string, logger *slog.Logger) *pgxpool.Pool {
-	pool, err := pgxpool.New(context.Background(), databaseURL)
+func CheckConnectivity(ctx context.Context, databaseURL string) error {
+	pool, err := pgxpool.New(ctx, databaseURL)
 	if err != nil {
-		logger.Error("failed to connect database", "error", err)
-		panic(err)
+		return fmt.Errorf("connect to database: %w", err)
+	}
+	defer pool.Close()
+
+	if err := pool.Ping(ctx); err != nil {
+		return fmt.Errorf("ping database: %w", err)
 	}
 
-	if err := pool.Ping(context.Background()); err != nil {
-		logger.Error("failed to ping database", "error", err)
-		panic(err)
-	}
-
-	logger.Info("database connected")
-
-	return pool
+	return nil
 }
