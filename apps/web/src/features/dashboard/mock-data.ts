@@ -156,4 +156,12 @@ export const dashboardPreview: DashboardResponse = {
     { topic: "Impl", score: 84 },
     { topic: "Greedy", score: 69 },
   ],
+  coachInsight: {
+    greeting: "Good evening, Ritik",
+    focusTopic: "Graphs",
+    summary:
+      "Your implementation and binary-search work is stable, but graph attempts are still behind the rest of your profile.",
+    action:
+      "Start with one 1400-level graph warmup, then move to a shortest-path target problem.",
+  },
 };

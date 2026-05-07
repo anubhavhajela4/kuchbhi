@@ -11,6 +11,27 @@ type AuthScreenProps = {
   mode: AuthMode;
 };
 
+const platformShowcase = [
+  {
+    label: "Codeforces",
+    metric: "Rating sync",
+    color: "#adc6ff",
+    accent: "#ff6b6b",
+  },
+  {
+    label: "LeetCode",
+    metric: "Problem history",
+    color: "#f5a623",
+    accent: "#2fd9f4",
+  },
+  {
+    label: "CodeChef",
+    metric: "Contest profile",
+    color: "#ddb7ff",
+    accent: "#d7a86e",
+  },
+];
+
 const modeCopy = {
   "sign-in": {
     eyebrow: "coach engine access",
@@ -107,12 +128,28 @@ export function AuthScreen({ mode }: AuthScreenProps) {
             lean while the Go backend owns sync, analysis, and daily planning.
           </p>
           <div className="mt-8 grid max-w-xl gap-3 sm:grid-cols-3">
-            {["Codeforces", "LeetCode", "CodeChef"].map((platform) => (
+            {platformShowcase.map((platform) => (
               <div
-                className="glass-panel rounded-lg px-3 py-3 font-mono text-[11px] uppercase text-muted-foreground"
-                key={platform}
+                className="glass-panel relative overflow-hidden rounded-lg px-3 py-3"
+                key={platform.label}
+                style={{
+                  borderColor: `${platform.color}33`,
+                  boxShadow: `inset 0 -2px 0 ${platform.accent}`,
+                }}
               >
-                {platform}
+                <div
+                  className="absolute right-3 top-3 h-2 w-2 rounded-full"
+                  style={{ backgroundColor: platform.color }}
+                />
+                <p
+                  className="font-mono text-[11px] uppercase"
+                  style={{ color: platform.color }}
+                >
+                  {platform.label}
+                </p>
+                <p className="mt-2 text-xs text-muted-foreground">
+                  {platform.metric}
+                </p>
               </div>
             ))}
           </div>

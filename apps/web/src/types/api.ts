@@ -101,6 +101,13 @@ export type TopicRadarPoint = {
   score: number;
 };
 
+export type CoachInsight = {
+  greeting: string;
+  focusTopic: string;
+  summary: string;
+  action: string;
+};
+
 export type DashboardResponse = {
   user: AuthUser;
   profiles: ConnectedProfile[];
@@ -113,4 +120,5 @@ export type DashboardResponse = {
   activityTrend: ActivityPoint[];
   platformSolved: PlatformSolved[];
   topicRadar: TopicRadarPoint[];
+  coachInsight: CoachInsight;
 };
