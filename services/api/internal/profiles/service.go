@@ -1,25 +1,30 @@
 package profiles
 
-import "context"
+import (
+	"context"
+	"fmt"
+	"strings"
+)
 
-type ConnectedProfile struct {
-	ID             string `json:"id"`
-	UserID         string `json:"userId"`
-	Platform       string `json:"platform"`
-	Handle         string `json:"handle"`
-	Status         string `json:"status"`
-	DataConfidence string `json:"dataConfidence"`
+type Service struct {
+	repository *Repository
 }
 
-type Service struct{}
-
-func NewService() *Service {
-	return &Service{}
+func NewService(repository *Repository) *Service {
+	return &Service{
+		repository: repository,
+	}
 }
 
-func (s *Service) List(ctx context.Context, userID string) ([]ConnectedProfile, error) {
-	_ = ctx
-	_ = userID
+func (s *Service) CreateLeetCodeProfile(ctx context.Context, userID string, email string, handle string) (*ConnectedProfile, error) {
+	handle = strings.TrimSpace(handle)
+	if handle == "" {
+		return nil, fmt.Errorf("leetcode handle is required")
+	}
 
-	return []ConnectedProfile{}, nil
+	if err := s.repository.EnsureUser(ctx, userID, email); err != nil {
+		return nil, err
+	}
+
+	return s.repository.CreateLeetCodeProfile(ctx, userID, handle)
 }

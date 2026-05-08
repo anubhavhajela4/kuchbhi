@@ -13,7 +13,10 @@ import (
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/bootstrap"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/config"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/db"
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/platforms/leetcode"
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/profiles"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/server"
+	profilesync "github.com/anubhavhajela4/kuchbhi/services/api/internal/sync"
 )
 
 func main() {
@@ -28,15 +31,25 @@ func main() {
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 
-	// Check PostgreSQL connectivity at startup.
-	if err := db.CheckConnectivity(ctx, cfg.DatabaseURL); err != nil {
+	dbCtx, dbCancel := context.WithTimeout(ctx, 5*time.Second)
+	defer dbCancel()
+
+	pool, err := db.NewPool(dbCtx, cfg.DatabaseURL)
+	if err != nil {
 		logger.Error("database startup failed", "error", err)
 		os.Exit(1)
 	}
+	defer pool.Close()
+
+	profileRepository := profiles.NewRepository(pool)
+	leetcodeClient := leetcode.NewClient(nil)
+	profileService := profiles.NewService(profileRepository)
+	syncRepository := profilesync.NewRepository(pool)
+	syncService := profilesync.NewService(profileRepository, syncRepository, leetcodeClient)
 
 	httpServer := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           server.NewRouter(server.Dependencies{Logger: logger}),
+		Handler:           server.NewRouter(server.Dependencies{Logger: logger, Profiles: profileService, Sync: syncService}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

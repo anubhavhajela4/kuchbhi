@@ -5,12 +5,16 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/profiles"
+	profilesync "github.com/anubhavhajela4/kuchbhi/services/api/internal/sync"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 )
 
 type Dependencies struct {
-	Logger *slog.Logger
+	Logger   *slog.Logger
+	Profiles *profiles.Service
+	Sync     *profilesync.Service
 }
 
 func NewRouter(deps Dependencies) http.Handler {
@@ -31,6 +35,9 @@ func NewRouter(deps Dependencies) http.Handler {
 		_ = deps
 		respondError(w, http.StatusNotImplemented, "auth is not wired yet")
 	})
+
+	r.Post("/profiles/leetcode", handleCreateLeetCodeProfile(deps))
+	r.Post("/profiles/leetcode/sync", handleSyncLeetCodeProfile(deps))
 
 	return r
 }
