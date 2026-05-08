@@ -37,6 +37,8 @@ func NewRouter(deps Dependencies) http.Handler {
 	})
 
 	r.Post("/profiles/leetcode", handleCreateLeetCodeProfile(deps))
+	r.Patch("/profiles/leetcode", handleUpdateLeetCodeProfile(deps))
+	r.Delete("/profiles/leetcode", handleDeleteLeetCodeProfile(deps))
 	r.Post("/profiles/leetcode/sync", handleSyncLeetCodeProfile(deps))
 
 	return r

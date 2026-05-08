@@ -18,6 +18,10 @@ type createLeetCodeProfileRequest struct {
 	Handle string `json:"handle"`
 }
 
+type updateLeetCodeProfileRequest struct {
+	Handle string `json:"handle"`
+}
+
 func handleCreateLeetCodeProfile(deps Dependencies) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if deps.Profiles == nil {
@@ -48,6 +52,65 @@ func handleCreateLeetCodeProfile(deps Dependencies) http.HandlerFunc {
 		}
 
 		respondJSON(w, http.StatusCreated, profile)
+	}
+}
+
+func handleUpdateLeetCodeProfile(deps Dependencies) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if deps.Profiles == nil {
+			respondError(w, http.StatusInternalServerError, "profile service is not configured")
+			return
+		}
+
+		var request updateLeetCodeProfileRequest
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			respondError(w, http.StatusBadRequest, "invalid JSON body")
+			return
+		}
+
+		profile, err := deps.Profiles.UpdateLeetCodeProfile(
+			r.Context(),
+			temporaryUserID,
+			temporaryUserEmail,
+			request.Handle,
+		)
+		if err != nil {
+			switch {
+			case errors.Is(err, profiles.ErrLeetCodeProfileMissing):
+				respondError(w, http.StatusNotFound, "leetcode profile is not connected")
+			default:
+				respondError(w, http.StatusBadRequest, err.Error())
+			}
+			return
+		}
+
+		respondJSON(w, http.StatusOK, profile)
+	}
+}
+
+func handleDeleteLeetCodeProfile(deps Dependencies) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if deps.Profiles == nil {
+			respondError(w, http.StatusInternalServerError, "profile service is not configured")
+			return
+		}
+
+		err := deps.Profiles.DeleteLeetCodeProfile(
+			r.Context(),
+			temporaryUserID,
+			temporaryUserEmail,
+		)
+		if err != nil {
+			switch {
+			case errors.Is(err, profiles.ErrLeetCodeProfileMissing):
+				respondError(w, http.StatusNotFound, "leetcode profile is not connected")
+			default:
+				respondError(w, http.StatusBadRequest, err.Error())
+			}
+			return
+		}
+
+		w.WriteHeader(http.StatusNoContent)
 	}
 }
 

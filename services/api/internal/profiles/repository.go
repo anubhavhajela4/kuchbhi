@@ -95,6 +95,58 @@ func (r *Repository) GetLeetCodeProfile(ctx context.Context, userID string) (*Co
 	return profile, nil
 }
 
+func (r *Repository) UpdateLeetCodeProfile(ctx context.Context, userID string, handle string) (*ConnectedProfile, error) {
+	row := r.pool.QueryRow(ctx, `
+		UPDATE connected_profiles
+		SET
+			handle = $2,
+			status = 'pending',
+			data_confidence = 'low',
+			last_synced_at = NULL,
+			last_error = NULL,
+			updated_at = now()
+		WHERE user_id = $1
+			AND platform = 'leetcode'
+		RETURNING
+			id::text,
+			user_id::text,
+			platform::text,
+			handle,
+			status::text,
+			data_confidence::text,
+			last_synced_at,
+			last_error
+	`, userID, handle)
+
+	profile, err := scanConnectedProfile(row)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrLeetCodeProfileMissing
+		}
+
+		return nil, fmt.Errorf("update leetcode profile: %w", err)
+	}
+
+	return profile, nil
+}
+
+func (r *Repository) DeleteLeetCodeProfile(ctx context.Context, userID string) error {
+	tag, err := r.pool.Exec(ctx, `
+		DELETE FROM connected_profiles
+		WHERE user_id = $1
+			AND platform = 'leetcode'
+	`, userID)
+	if err != nil {
+		return fmt.Errorf("delete leetcode profile: %w", err)
+	}
+
+	if tag.RowsAffected() == 0 {
+		return ErrLeetCodeProfileMissing
+	}
+
+	return nil
+}
+
 func (r *Repository) MarkProfileSyncing(ctx context.Context, profileID string) error {
 	_, err := r.pool.Exec(ctx, `
 		UPDATE connected_profiles
