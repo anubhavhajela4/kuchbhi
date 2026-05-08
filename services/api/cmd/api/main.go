@@ -13,6 +13,7 @@ import (
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/bootstrap"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/config"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/db"
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/platforms/codechef"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/server"
 )
 
@@ -34,9 +35,11 @@ func main() {
 		os.Exit(1)
 	}
 
+	codeChefClient := codechef.NewClient()
+
 	httpServer := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           server.NewRouter(server.Dependencies{Logger: logger}),
+		Handler:           server.NewRouter(server.Dependencies{Logger: logger, CodeChefClient: codeChefClient}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
