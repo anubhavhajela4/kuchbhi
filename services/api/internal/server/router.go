@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/admin"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/profiles"
 	profilesync "github.com/anubhavhajela4/kuchbhi/services/api/internal/sync"
 	"github.com/go-chi/chi/v5"
@@ -12,9 +13,11 @@ import (
 )
 
 type Dependencies struct {
-	Logger   *slog.Logger
-	Profiles *profiles.Service
-	Sync     *profilesync.Service
+	Admin      *admin.Service
+	AdminToken string
+	Logger     *slog.Logger
+	Profiles   *profiles.Service
+	Sync       *profilesync.Service
 }
 
 func NewRouter(deps Dependencies) http.Handler {
@@ -40,6 +43,10 @@ func NewRouter(deps Dependencies) http.Handler {
 	r.Patch("/profiles/leetcode", handleUpdateLeetCodeProfile(deps))
 	r.Delete("/profiles/leetcode", handleDeleteLeetCodeProfile(deps))
 	r.Post("/profiles/leetcode/sync", handleSyncLeetCodeProfile(deps))
+
+	r.Get("/admin", handleAdminPage())
+	r.Get("/admin/api/tables", handleAdminListTables(deps))
+	r.Get("/admin/api/tables/{table}/rows", handleAdminReadTable(deps))
 
 	return r
 }

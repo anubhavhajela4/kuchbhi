@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/admin"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/bootstrap"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/config"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/db"
@@ -41,6 +42,8 @@ func main() {
 	}
 	defer pool.Close()
 
+	adminRepository := admin.NewRepository(pool)
+	adminService := admin.NewService(adminRepository)
 	profileRepository := profiles.NewRepository(pool)
 	leetcodeClient := leetcode.NewClient(nil)
 	profileService := profiles.NewService(profileRepository)
@@ -49,7 +52,7 @@ func main() {
 
 	httpServer := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           server.NewRouter(server.Dependencies{Logger: logger, Profiles: profileService, Sync: syncService}),
+		Handler:           server.NewRouter(server.Dependencies{Admin: adminService, AdminToken: cfg.AdminToken, Logger: logger, Profiles: profileService, Sync: syncService}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

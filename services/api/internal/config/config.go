@@ -11,6 +11,7 @@ type Config struct {
 	CORSAllowedOrigins string
 	SupabaseJWKSURL    string
 	SupabaseIssuer     string
+	AdminToken         string
 }
 
 func Load() Config {
@@ -23,6 +24,7 @@ func Load() Config {
 		CORSAllowedOrigins: env("API_CORS_ALLOWED_ORIGINS", "http://localhost:3000"),
 		SupabaseJWKSURL:    env("SUPABASE_JWKS_URL", ""),
 		SupabaseIssuer:     env("SUPABASE_ISSUER", ""),
+		AdminToken:         env("ADMIN_TOKEN", ""),
 	}
 }
 
