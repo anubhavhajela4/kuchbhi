@@ -35,12 +35,81 @@ func (c *Client) FetchProfile(ctx context.Context, handle string) (*Profile, err
 		return nil, fmt.Errorf("leetcode handle is required")
 	}
 
+	payload, err := c.doGraphQL(ctx, profileQuery, map[string]any{
+		"username":    handle,
+		"recentLimit": 50,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	profile, err := normalizeProfile(payload)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := c.enrichRecentSubmissions(ctx, profile); err != nil {
+		return nil, err
+	}
+
+	return profile, nil
+}
+
+func (c *Client) enrichRecentSubmissions(ctx context.Context, profile *Profile) error {
+	questionCache := make(map[string]*questionRaw)
+
+	for index := range profile.RecentSubmissions {
+		submission := &profile.RecentSubmissions[index]
+		if submission.TitleSlug == "" {
+			continue
+		}
+
+		question, ok := questionCache[submission.TitleSlug]
+		if !ok {
+			var err error
+			question, err = c.fetchQuestion(ctx, submission.TitleSlug)
+			if err != nil {
+				return err
+			}
+
+			questionCache[submission.TitleSlug] = question
+		}
+
+		if question == nil {
+			continue
+		}
+
+		submission.Difficulty = question.Difficulty
+		submission.TopicTags = normalizeTopicTags(question.TopicTags)
+	}
+
+	return nil
+}
+
+func (c *Client) fetchQuestion(ctx context.Context, titleSlug string) (*questionRaw, error) {
+	payload, err := c.doGraphQL(ctx, questionQuery, map[string]any{
+		"titleSlug": titleSlug,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	var response graphQLResponse
+	if err := json.Unmarshal(payload, &response); err != nil {
+		return nil, fmt.Errorf("decode leetcode question response: %w", err)
+	}
+
+	if len(response.Errors) > 0 {
+		return nil, fmt.Errorf("leetcode question graphql error: %s", response.Errors[0].Message)
+	}
+
+	return response.Data.Question, nil
+}
+
+func (c *Client) doGraphQL(ctx context.Context, query string, variables map[string]any) ([]byte, error) {
 	body, err := json.Marshal(map[string]any{
-		"query": profileQuery,
-		"variables": map[string]any{
-			"username":    handle,
-			"recentLimit": 30,
-		},
+		"query":     query,
+		"variables": variables,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("encode leetcode request: %w", err)
@@ -71,5 +140,5 @@ func (c *Client) FetchProfile(ctx context.Context, handle string) (*Profile, err
 		return nil, fmt.Errorf("leetcode request failed with status %d: %s", resp.StatusCode, string(payload))
 	}
 
-	return normalizeProfile(payload)
+	return payload, nil
 }

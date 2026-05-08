@@ -126,3 +126,15 @@ func normalizeRecentSubmissions(rawSubmissions []recentSubmissionRaw) []RecentSu
 
 	return submissions
 }
+
+func normalizeTopicTags(rawTags []topicTagRaw) []TopicTag {
+	tags := make([]TopicTag, 0, len(rawTags))
+	for _, tag := range rawTags {
+		tags = append(tags, TopicTag{
+			Name: tag.Name,
+			Slug: tag.Slug,
+		})
+	}
+
+	return tags
+}

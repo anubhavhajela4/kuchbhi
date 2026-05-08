@@ -59,3 +59,18 @@ query leetcodeProfile($username: String!, $recentLimit: Int!) {
   }
 }
 `
+
+const questionQuery = `
+query leetcodeQuestion($titleSlug: String!) {
+  question(titleSlug: $titleSlug) {
+    questionId
+    title
+    titleSlug
+    difficulty
+    topicTags {
+      name
+      slug
+    }
+  }
+}
+`

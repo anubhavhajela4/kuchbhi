@@ -51,6 +51,13 @@ type RecentSubmission struct {
 	StatusDisplay string
 	Language      string
 	Timestamp     int64
+	Difficulty    string
+	TopicTags     []TopicTag
+}
+
+type TopicTag struct {
+	Name string `json:"name"`
+	Slug string `json:"slug"`
 }
 
 type graphQLResponse struct {
@@ -66,6 +73,7 @@ type graphQLData struct {
 	MatchedUser          *matchedUser          `json:"matchedUser"`
 	UserContestRanking   *userContestRanking   `json:"userContestRanking"`
 	RecentSubmissionList []recentSubmissionRaw `json:"recentSubmissionList"`
+	Question             *questionRaw          `json:"question"`
 }
 
 type matchedUser struct {
@@ -130,4 +138,17 @@ type recentSubmissionRaw struct {
 	Timestamp     string `json:"timestamp"`
 	StatusDisplay string `json:"statusDisplay"`
 	Lang          string `json:"lang"`
+}
+
+type questionRaw struct {
+	QuestionID string        `json:"questionId"`
+	Title      string        `json:"title"`
+	TitleSlug  string        `json:"titleSlug"`
+	Difficulty string        `json:"difficulty"`
+	TopicTags  []topicTagRaw `json:"topicTags"`
+}
+
+type topicTagRaw struct {
+	Name string `json:"name"`
+	Slug string `json:"slug"`
 }

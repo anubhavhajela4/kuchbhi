@@ -21,6 +21,8 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 }
 
 func (r *Repository) StoreLeetCodeSync(ctx context.Context, profile profiles.ConnectedProfile, data *leetcode.Profile) (*LeetCodeSyncResult, error) {
+	activitySummary := buildActivitySummary(data, time.Now())
+
 	topicStats, err := json.Marshal(data.TopicStats)
 	if err != nil {
 		return nil, fmt.Errorf("encode topic stats: %w", err)
@@ -39,6 +41,31 @@ func (r *Repository) StoreLeetCodeSync(ctx context.Context, profile profiles.Con
 	contestRanking, err := json.Marshal(data.ContestRanking)
 	if err != nil {
 		return nil, fmt.Errorf("encode contest ranking: %w", err)
+	}
+
+	topicDistribution, err := json.Marshal(activitySummary.TopicDistribution)
+	if err != nil {
+		return nil, fmt.Errorf("encode activity topic distribution: %w", err)
+	}
+
+	difficultyDistribution, err := json.Marshal(activitySummary.DifficultyDistribution)
+	if err != nil {
+		return nil, fmt.Errorf("encode activity difficulty distribution: %w", err)
+	}
+
+	recentProblemDetails, err := json.Marshal(activitySummary.RecentProblemDetails)
+	if err != nil {
+		return nil, fmt.Errorf("encode recent problem details: %w", err)
+	}
+
+	window7Days, err := json.Marshal(activitySummary.Window7Days)
+	if err != nil {
+		return nil, fmt.Errorf("encode 7 day activity window: %w", err)
+	}
+
+	window30Days, err := json.Marshal(activitySummary.Window30Days)
+	if err != nil {
+		return nil, fmt.Errorf("encode 30 day activity window: %w", err)
 	}
 
 	tx, err := r.pool.Begin(ctx)
@@ -108,6 +135,35 @@ func (r *Repository) StoreLeetCodeSync(ctx context.Context, profile profiles.Con
 		return nil, err
 	}
 
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO platform_activity_summaries (
+			connected_profile_id,
+			user_id,
+			platform,
+			handle,
+			topic_distribution,
+			difficulty_distribution,
+			recent_problem_details,
+			window_7_days,
+			window_30_days,
+			data_notes,
+			generated_at
+		)
+		VALUES ($1, $2, 'leetcode', $3, $4, $5, $6, $7, $8, $9, now())
+		ON CONFLICT (connected_profile_id)
+		DO UPDATE SET
+			handle = EXCLUDED.handle,
+			topic_distribution = EXCLUDED.topic_distribution,
+			difficulty_distribution = EXCLUDED.difficulty_distribution,
+			recent_problem_details = EXCLUDED.recent_problem_details,
+			window_7_days = EXCLUDED.window_7_days,
+			window_30_days = EXCLUDED.window_30_days,
+			data_notes = EXCLUDED.data_notes,
+			generated_at = now()
+	`, profile.ID, profile.UserID, data.Username, string(topicDistribution), string(difficultyDistribution), string(recentProblemDetails), string(window7Days), string(window30Days), activitySummary.DataNotes); err != nil {
+		return nil, fmt.Errorf("store leetcode activity summary: %w", err)
+	}
+
 	var syncedProfile profiles.ConnectedProfile
 	row := tx.QueryRow(ctx, `
 		UPDATE connected_profiles
@@ -154,6 +210,9 @@ func (r *Repository) StoreLeetCodeSync(ctx context.Context, profile profiles.Con
 		TopicCount:              len(data.TopicStats),
 		LanguageCount:           len(data.LanguageStats),
 		RecentSubmissionsStored: storedSubmissions,
+		RecentProblemsEnriched:  countEnrichedProblems(data.RecentSubmissions),
+		Window7Days:             activitySummary.Window7Days,
+		Window30Days:            activitySummary.Window30Days,
 	}, nil
 }
 
@@ -172,16 +231,19 @@ func storeRecentSubmissions(ctx context.Context, tx pgx.Tx, profile profiles.Con
 				external_id,
 				title,
 				url,
+				difficulty,
 				tags
 			)
-			VALUES ('leetcode', $1, $2, $3, '{}')
+			VALUES ('leetcode', $1, $2, $3, $4, $5)
 			ON CONFLICT (platform, external_id)
 			DO UPDATE SET
 				title = EXCLUDED.title,
 				url = EXCLUDED.url,
+				difficulty = EXCLUDED.difficulty,
+				tags = EXCLUDED.tags,
 				updated_at = now()
 			RETURNING id::text
-		`, submission.TitleSlug, submission.Title, leetcodeProblemURL(submission.TitleSlug)).Scan(&problemID); err != nil {
+		`, submission.TitleSlug, submission.Title, leetcodeProblemURL(submission.TitleSlug), leetcodeDifficultyValue(submission.Difficulty), topicTagSlugs(submission.TopicTags)).Scan(&problemID); err != nil {
 			return stored, fmt.Errorf("upsert leetcode problem %q: %w", submission.TitleSlug, err)
 		}
 
@@ -236,4 +298,43 @@ func nullIfEmpty(value string) any {
 
 func leetcodeProblemURL(titleSlug string) string {
 	return "https://leetcode.com/problems/" + titleSlug + "/"
+}
+
+func leetcodeDifficultyValue(difficulty string) any {
+	switch difficulty {
+	case "Easy":
+		return 1
+	case "Medium":
+		return 2
+	case "Hard":
+		return 3
+	default:
+		return nil
+	}
+}
+
+func topicTagSlugs(tags []leetcode.TopicTag) []string {
+	slugs := make([]string, 0, len(tags))
+	for _, tag := range tags {
+		if tag.Slug == "" {
+			continue
+		}
+
+		slugs = append(slugs, tag.Slug)
+	}
+
+	return slugs
+}
+
+func countEnrichedProblems(submissions []leetcode.RecentSubmission) int {
+	seen := make(map[string]struct{})
+	for _, submission := range submissions {
+		if submission.TitleSlug == "" || submission.Difficulty == "" {
+			continue
+		}
+
+		seen[submission.TitleSlug] = struct{}{}
+	}
+
+	return len(seen)
 }
