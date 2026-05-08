@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { FormEvent, useState } from "react";
+import type { FormEvent } from "react";
+import { useState } from "react";
 import { ArrowRight, Github, Mail, ShieldCheck, Sparkles } from "lucide-react";
 
 type AuthMode = "sign-in" | "register" | "forgot-password";

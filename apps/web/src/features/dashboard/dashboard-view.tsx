@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import type { ReactNode } from "react";
-import { FormEvent, useMemo, useState } from "react";
+import type { FormEvent, ReactNode } from "react";
+import { useMemo, useState } from "react";
 import {
   Activity,
   ArrowRight,
@@ -78,6 +78,7 @@ export function DashboardView() {
   const [profiles, setProfiles] = useState(dashboardPreview.profiles);
   const [platform, setPlatform] = useState<Platform>("codeforces");
   const [handle, setHandle] = useState("");
+  const [syncMessage, setSyncMessage] = useState<string | null>(null);
 
   const activeProfiles = useMemo(
     () => profiles.filter((profile) => profile.status === "active").length,
@@ -122,6 +123,10 @@ export function DashboardView() {
     setProfiles((currentProfiles) =>
       currentProfiles.filter((profile) => profile.id !== profileId),
     );
+  }
+
+  function handleSyncPreview() {
+    setSyncMessage("Mock sync queued. Wire this to POST /profiles/:id/sync.");
   }
 
   return (
@@ -200,11 +205,21 @@ export function DashboardView() {
             <button
               className="flex h-9 items-center gap-2 rounded-md border border-white/10 bg-white/[0.03] px-3 text-xs font-semibold text-primary"
               type="button"
+              onClick={handleSyncPreview}
             >
               <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
               Sync
             </button>
           </div>
+
+          {syncMessage ? (
+            <p
+              className="mt-3 rounded-md border border-primary/20 bg-primary/10 px-3 py-2 text-xs text-muted-foreground"
+              role="status"
+            >
+              {syncMessage}
+            </p>
+          ) : null}
 
           <form
             className="mt-4 rounded-lg border border-white/10 bg-black/40 p-3"
@@ -354,6 +369,15 @@ export function DashboardView() {
 }
 
 function RatingChart({ data }: { data: RatingPoint[] }) {
+  if (data.length === 0) {
+    return (
+      <EmptyChart
+        label="No rating history yet"
+        detail="Connect a rated profile and sync contests to populate this chart."
+      />
+    );
+  }
+
   const width = 640;
   const height = 250;
   const padding = 32;
@@ -440,6 +464,15 @@ function RatingChart({ data }: { data: RatingPoint[] }) {
 }
 
 function ActivityBars({ data }: { data: ActivityPoint[] }) {
+  if (data.length === 0) {
+    return (
+      <EmptyChart
+        label="No practice activity yet"
+        detail="Synced submissions will appear here once the backend returns activity."
+      />
+    );
+  }
+
   const maxAttempted = Math.max(...data.map((point) => point.attempted), 1);
 
   return (
@@ -467,6 +500,17 @@ function ActivityBars({ data }: { data: ActivityPoint[] }) {
           </div>
         );
       })}
+    </div>
+  );
+}
+
+function EmptyChart({ detail, label }: { detail: string; label: string }) {
+  return (
+    <div className="flex h-[260px] flex-col items-center justify-center rounded-lg border border-dashed border-white/15 bg-white/[0.02] px-6 text-center">
+      <p className="font-mono text-[11px] uppercase text-primary">{label}</p>
+      <p className="mt-3 max-w-sm text-sm leading-6 text-muted-foreground">
+        {detail}
+      </p>
     </div>
   );
 }

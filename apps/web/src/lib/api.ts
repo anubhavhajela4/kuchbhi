@@ -63,8 +63,27 @@ async function apiRequest<TResponse, TBody>(
   });
 
   if (!response.ok) {
-    throw new Error(`API request failed with status ${response.status}`);
+    const errorPayload = await readErrorPayload(response);
+    const details = errorPayload ? `: ${errorPayload}` : "";
+
+    throw new Error(
+      `${method} ${path} failed with status ${response.status}${details}`,
+    );
   }
 
   return response.json() as Promise<TResponse>;
+}
+
+async function readErrorPayload(response: Response): Promise<string | null> {
+  const text = await response.text();
+
+  if (!text) {
+    return null;
+  }
+
+  try {
+    return JSON.stringify(JSON.parse(text));
+  } catch {
+    return text;
+  }
 }
