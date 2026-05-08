@@ -241,10 +241,59 @@ const adminHTML = `<!doctype html>
       overflow: hidden;
       text-overflow: ellipsis;
     }
+    td.clickable-cell {
+      cursor: pointer;
+    }
+    td.clickable-cell:hover {
+      background: #f8fafc;
+      color: var(--brand);
+    }
     code {
       background: #f2f4f7;
       border-radius: 3px;
       padding: 2px 4px;
+    }
+    dialog {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      box-shadow: 0 18px 60px rgba(15, 23, 42, .24);
+      max-width: min(980px, calc(100vw - 32px));
+      padding: 0;
+      width: 980px;
+    }
+    dialog::backdrop {
+      background: rgba(15, 23, 42, .45);
+    }
+    .modal-head {
+      align-items: center;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 16px;
+    }
+    .modal-head h3 {
+      font-size: 15px;
+      margin: 0;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .modal-head button {
+      min-height: 30px;
+      padding: 5px 10px;
+    }
+    #modal-value {
+      background: #0f172a;
+      color: #e5e7eb;
+      font: 13px/1.55 Consolas, "Liberation Mono", Menlo, monospace;
+      margin: 0;
+      max-height: min(72vh, 680px);
+      overflow: auto;
+      padding: 16px;
+      white-space: pre-wrap;
+      word-break: break-word;
     }
     @media (max-width: 780px) {
       header { align-items: stretch; flex-direction: column; }
@@ -279,6 +328,13 @@ const adminHTML = `<!doctype html>
       </div>
     </section>
   </main>
+  <dialog id="cell-modal">
+    <div class="modal-head">
+      <h3 id="modal-title">Value</h3>
+      <button id="modal-close" type="button">Close</button>
+    </div>
+    <pre id="modal-value"></pre>
+  </dialog>
   <script>
     const tokenInput = document.querySelector("#token");
     const tokenForm = document.querySelector("#token-form");
@@ -287,6 +343,10 @@ const adminHTML = `<!doctype html>
     const titleEl = document.querySelector("#title");
     const statusEl = document.querySelector("#status");
     const refreshEl = document.querySelector("#refresh");
+    const modalEl = document.querySelector("#cell-modal");
+    const modalTitleEl = document.querySelector("#modal-title");
+    const modalValueEl = document.querySelector("#modal-value");
+    const modalCloseEl = document.querySelector("#modal-close");
     let activeTable = "";
 
     tokenInput.value = localStorage.getItem("adminToken") || "";
@@ -302,6 +362,13 @@ const adminHTML = `<!doctype html>
         await loadRows(activeTable);
       } else {
         await loadTables();
+      }
+    });
+
+    modalCloseEl.addEventListener("click", () => modalEl.close());
+    modalEl.addEventListener("click", (event) => {
+      if (event.target === modalEl) {
+        modalEl.close();
       }
     });
 
@@ -373,16 +440,31 @@ const adminHTML = `<!doctype html>
         columns.forEach((column) => {
           const td = document.createElement("td");
           const value = row[column];
-          td.textContent = value === null || value === undefined
-            ? ""
-            : typeof value === "object"
-              ? JSON.stringify(value)
-              : String(value);
+          td.className = "clickable-cell";
+          td.title = "Click to view full value";
+          td.textContent = formatCellValue(value, false);
+          td.addEventListener("click", () => openCellModal(column, value));
           tr.appendChild(td);
         });
         tbody.appendChild(tr);
       });
       rowsEl.appendChild(tbody);
+    }
+
+    function openCellModal(column, value) {
+      modalTitleEl.textContent = activeTable + "." + column;
+      modalValueEl.textContent = formatCellValue(value, true);
+      modalEl.showModal();
+    }
+
+    function formatCellValue(value, pretty) {
+      if (value === null || value === undefined) {
+        return "";
+      }
+      if (typeof value === "object") {
+        return JSON.stringify(value, null, pretty ? 2 : 0);
+      }
+      return String(value);
     }
   </script>
 </body>
