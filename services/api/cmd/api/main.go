@@ -13,6 +13,7 @@ import (
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/bootstrap"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/config"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/db"
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/platforms/codeforces"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/server"
 )
 
@@ -34,9 +35,15 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Initialize Codeforces client
+	cfClient := codeforces.NewClient()
+
 	httpServer := &http.Server{
-		Addr:              cfg.HTTPAddr,
-		Handler:           server.NewRouter(server.Dependencies{Logger: logger}),
+		Addr: cfg.HTTPAddr,
+		Handler: server.NewRouter(server.Dependencies{
+			Logger:           logger,
+			CodeforcesClient: cfClient,
+		}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
