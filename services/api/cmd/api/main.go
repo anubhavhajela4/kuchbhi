@@ -42,13 +42,25 @@ func main() {
 	// Initialize Services and Middleware
 	queries := generated.New(dbPool)
 	profilesService := profiles.NewService(queries)
-	authMiddleware := auth.NewMiddleware(cfg.SupabaseJWKSURL, cfg.SupabaseIssuer)
+	authProvider := auth.NewProvider(cfg.JWTSecret)
+
+	// Email sender — nil means mock mode (OTP printed to terminal)
+	var emailSender *auth.EmailSender
+	if cfg.SMTPEmail != "" && cfg.SMTPPassword != "" {
+		emailSender = auth.NewEmailSender(cfg.SMTPEmail, cfg.SMTPPassword)
+	}
+
+	authService := auth.NewService(queries, authProvider, emailSender)
+	oauthService := auth.NewOAuthService(cfg, queries, authProvider)
+	authMiddleware := auth.NewMiddleware(cfg.JWTSecret)
 
 	httpServer := &http.Server{
 		Addr: cfg.HTTPAddr,
 		Handler: server.NewRouter(server.Dependencies{
 			Logger:          logger,
 			AuthMiddleware:  authMiddleware,
+			AuthService:     authService,
+			OAuthService:    oauthService,
 			ProfilesService: profilesService,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,

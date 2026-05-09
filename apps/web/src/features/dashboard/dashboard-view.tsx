@@ -17,7 +17,6 @@ import {
 
 import { dashboardPreview } from "@/features/dashboard/mock-data";
 import { apiGet, apiPost } from "@/lib/api";
-import { supabase } from "@/lib/supabase";
 import type {
   ActivityPoint,
   ConnectedProfile,
@@ -85,14 +84,16 @@ export function DashboardView() {
 
   useEffect(() => {
     async function loadData() {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session) return;
+      // Handle OAuth redirect token
+      const searchParams = new URLSearchParams(window.location.search);
+      const urlToken = searchParams.get("token");
+      if (urlToken) {
+        localStorage.setItem("auth_token", urlToken);
+        window.history.replaceState({}, document.title, "/dashboard");
+      }
 
       try {
-        const response = await apiGet<{ profiles: ConnectedProfile[] }>(
-          "/me",
-          session.access_token
-        );
+        const response = await apiGet<{ profiles: ConnectedProfile[] }>("/me");
         setProfiles(response.profiles || []);
       } catch (err) {
         console.error("Failed to fetch dashboard data:", err);
@@ -123,16 +124,14 @@ export function DashboardView() {
     const trimmedHandle = handle.trim();
     if (!trimmedHandle) return;
 
-    const { data: { session } } = await supabase.auth.getSession();
-    if (!session) return;
-
     try {
-      await apiPost("/profiles", { platform, handle: trimmedHandle }, session.access_token);
+      await apiPost("/profiles", { platform, handle: trimmedHandle });
       setSyncMessage(`Profile ${trimmedHandle} added! Refreshing...`);
       setHandle("");
       // In a real app, you'd re-fetch here
-    } catch (err: any) {
-      setSyncMessage(`Error: ${err.message}`);
+    } catch (err) {
+      const error = err as Error;
+      setSyncMessage(`Error: ${error.message}`);
     }
   }
 

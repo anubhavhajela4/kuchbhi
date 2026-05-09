@@ -2,20 +2,27 @@ package bootstrap
 
 import (
 	"os"
+	"path/filepath"
 
 	"github.com/joho/godotenv"
 )
 
 // LoadEnv loads environment variables from a local .env file when present.
-// It stays silent when the file is missing so production deployments can rely on real env vars.
+// It searches the current directory and up to two parent directories so the
+// monorepo root .env is found even when running from services/api.
 func LoadEnv() error {
-	if _, err := os.Stat(".env"); err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-
-		return err
+	candidates := []string{
+		".env",
+		filepath.Join("..", ".env"),
+		filepath.Join("..", "..", ".env"),
 	}
 
-	return godotenv.Load()
+	for _, path := range candidates {
+		if _, err := os.Stat(path); err == nil {
+			return godotenv.Load(path)
+		}
+	}
+
+	// No .env found — production will use real env vars
+	return nil
 }

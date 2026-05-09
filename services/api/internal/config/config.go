@@ -9,8 +9,13 @@ type Config struct {
 	RedisAddr          string
 	RedisPassword      string
 	CORSAllowedOrigins string
-	SupabaseJWKSURL    string
-	SupabaseIssuer     string
+	JWTSecret           string
+	GithubClientID      string
+	GithubClientSecret  string
+	GoogleClientID      string
+	GoogleClientSecret  string
+	SMTPEmail           string
+	SMTPPassword        string
 }
 
 func Load() Config {
@@ -21,8 +26,13 @@ func Load() Config {
 		RedisAddr:          env("REDIS_ADDR", "localhost:6379"),
 		RedisPassword:      env("REDIS_PASSWORD", ""),
 		CORSAllowedOrigins: env("API_CORS_ALLOWED_ORIGINS", "http://localhost:3000"),
-		SupabaseJWKSURL:    env("SUPABASE_JWKS_URL", ""),
-		SupabaseIssuer:     env("SUPABASE_ISSUER", ""),
+		JWTSecret:          env("JWT_SECRET", "default-secret"),
+		GithubClientID:     env("GITHUB_CLIENT_ID", ""),
+		GithubClientSecret: env("GITHUB_CLIENT_SECRET", ""),
+		GoogleClientID:     env("GOOGLE_CLIENT_ID", ""),
+		GoogleClientSecret: env("GOOGLE_CLIENT_SECRET", ""),
+		SMTPEmail:          env("SMTP_EMAIL", ""),
+		SMTPPassword:       env("SMTP_PASSWORD", ""),
 	}
 }
 
