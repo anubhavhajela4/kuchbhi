@@ -30,6 +30,10 @@ func main() {
 	cfg := config.Load()
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	if cfg.JWTSecret == "" {
+		logger.Error("JWT_SECRET is required")
+		os.Exit(1)
+	}
 
 	// Initialize Database Pool
 	dbPool, err := db.NewPool(ctx, cfg.DatabaseURL)
@@ -58,6 +62,7 @@ func main() {
 		Addr: cfg.HTTPAddr,
 		Handler: server.NewRouter(server.Dependencies{
 			Logger:          logger,
+			Config:          cfg,
 			AuthMiddleware:  authMiddleware,
 			AuthService:     authService,
 			OAuthService:    oauthService,

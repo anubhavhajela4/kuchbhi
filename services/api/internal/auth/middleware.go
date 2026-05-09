@@ -22,8 +22,12 @@ func (m *Middleware) Authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		authHeader := r.Header.Get("Authorization")
 		if authHeader == "" {
-			http.Error(w, "authorization header missing", http.StatusUnauthorized)
-			return
+			cookie, err := r.Cookie("auth_token")
+			if err != nil || cookie.Value == "" {
+				http.Error(w, "authorization header missing", http.StatusUnauthorized)
+				return
+			}
+			authHeader = "Bearer " + cookie.Value
 		}
 
 		parts := strings.Split(authHeader, " ")
@@ -31,7 +35,6 @@ func (m *Middleware) Authenticate(next http.Handler) http.Handler {
 			http.Error(w, "invalid authorization header format", http.StatusUnauthorized)
 			return
 		}
-
 		tokenString := parts[1]
 		token, err := jwt.Parse(tokenString, func(token *jwt.Token) (interface{}, error) {
 			if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {

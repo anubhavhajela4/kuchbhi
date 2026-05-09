@@ -60,3 +60,38 @@ func (p *Provider) GenerateToken(userID string) (string, error) {
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	return token.SignedString(p.secret)
 }
+
+func (p *Provider) GenerateOAuthState(provider string) (string, error) {
+	claims := jwt.MapClaims{
+		"provider": provider,
+		"exp":      time.Now().Add(10 * time.Minute).Unix(),
+		"iat":      time.Now().Unix(),
+	}
+
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	return token.SignedString(p.secret)
+}
+
+func (p *Provider) ValidateOAuthState(state string, expectedProvider string) error {
+	token, err := jwt.Parse(state, func(token *jwt.Token) (interface{}, error) {
+		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
+			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
+		}
+		return p.secret, nil
+	})
+	if err != nil || !token.Valid {
+		return fmt.Errorf("invalid oauth state")
+	}
+
+	claims, ok := token.Claims.(jwt.MapClaims)
+	if !ok {
+		return fmt.Errorf("invalid oauth state claims")
+	}
+
+	provider, ok := claims["provider"].(string)
+	if !ok || provider != expectedProvider {
+		return fmt.Errorf("oauth state provider mismatch")
+	}
+
+	return nil
+}

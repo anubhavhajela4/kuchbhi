@@ -7,14 +7,13 @@ import (
 	"github.com/joho/godotenv"
 )
 
-// LoadEnv loads environment variables from a local .env file when present.
-// It searches the current directory and up to two parent directories so the
-// monorepo root .env is found even when running from services/api.
+// LoadEnv loads environment variables from the monorepo root .env when present.
+// The root file is preferred so all apps share one local configuration source.
 func LoadEnv() error {
 	candidates := []string{
-		".env",
-		filepath.Join("..", ".env"),
 		filepath.Join("..", "..", ".env"),
+		filepath.Join("..", ".env"),
+		".env",
 	}
 
 	for _, path := range candidates {

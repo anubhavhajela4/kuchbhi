@@ -4,7 +4,7 @@ import Link from "next/link";
 import type { FormEvent } from "react";
 import { useState } from "react";
 import { ArrowRight, Github, Mail, Sparkles } from "lucide-react";
-import { apiPost } from "@/lib/api";
+import { apiBaseUrl, apiPost } from "@/lib/api";
 import { useRouter } from "next/navigation";
 
 type AuthMode = "sign-in" | "register" | "forgot-password" | "verify";
@@ -91,7 +91,6 @@ export function AuthScreen({ mode: initialMode }: AuthScreenProps) {
   }
 
   function handleOAuth(provider: OAuthProvider) {
-    const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8081";
     window.location.href = `${apiBaseUrl}/auth/oauth/${provider}`;
   }
 

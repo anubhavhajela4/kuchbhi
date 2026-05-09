@@ -4,11 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/db/generated"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
+
+var ErrEmailAlreadyRegistered = errors.New("email already registered")
 
 type Service struct {
 	queries     *generated.Queries
@@ -25,6 +29,17 @@ func NewService(queries *generated.Queries, provider *Provider, emailSender *Ema
 }
 
 func (s *Service) Register(ctx context.Context, email, password string) error {
+	email = strings.TrimSpace(email)
+	if email == "" || password == "" {
+		return errors.New("email and password are required")
+	}
+
+	if _, err := s.queries.GetUserByEmail(ctx, email); err == nil {
+		return ErrEmailAlreadyRegistered
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("failed to check existing user: %w", err)
+	}
+
 	hash, err := s.provider.HashPassword(password)
 	if err != nil {
 		return err

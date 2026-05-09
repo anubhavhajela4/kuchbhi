@@ -2,12 +2,15 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/auth"
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/config"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/profiles"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -16,6 +19,7 @@ import (
 
 type Dependencies struct {
 	Logger          *slog.Logger
+	Config          config.Config
 	AuthMiddleware  *auth.Middleware
 	AuthService     *auth.Service
 	OAuthService    *auth.OAuthService
@@ -26,7 +30,7 @@ func NewRouter(deps Dependencies) http.Handler {
 	r := chi.NewRouter()
 
 	c := cors.New(cors.Options{
-		AllowedOrigins:   []string{"http://localhost:3000", "http://localhost:3001"},
+		AllowedOrigins:   splitCSV(deps.Config.CORSAllowedOrigins),
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-CSRF-Token"},
 		ExposedHeaders:   []string{"Link"},
@@ -76,9 +80,53 @@ func NewRouter(deps Dependencies) http.Handler {
 				"profiles": profiles,
 			})
 		})
+
+		r.Get("/profiles", handleListProfiles(deps))
+		r.Post("/profiles", handleUpsertProfile(deps))
 	})
 
 	return r
+}
+
+func handleListProfiles(deps Dependencies) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		userID, _ := auth.UserIDFromContext(r.Context())
+		profiles, err := deps.ProfilesService.List(r.Context(), userID)
+		if err != nil {
+			deps.Logger.Error("failed to list profiles", "error", err, "userID", userID)
+			respondError(w, http.StatusInternalServerError, "failed to fetch profiles")
+			return
+		}
+		respondJSON(w, http.StatusOK, profiles)
+	}
+}
+
+func handleUpsertProfile(deps Dependencies) http.HandlerFunc {
+	type request struct {
+		Platform string `json:"platform"`
+		Handle   string `json:"handle"`
+	}
+
+	return func(w http.ResponseWriter, r *http.Request) {
+		userID, _ := auth.UserIDFromContext(r.Context())
+		var req request
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			respondError(w, http.StatusBadRequest, "invalid request body")
+			return
+		}
+		if strings.TrimSpace(req.Platform) == "" || strings.TrimSpace(req.Handle) == "" {
+			respondError(w, http.StatusBadRequest, "platform and handle are required")
+			return
+		}
+
+		profile, err := deps.ProfilesService.Upsert(r.Context(), userID, req.Platform, req.Handle)
+		if err != nil {
+			deps.Logger.Error("failed to upsert profile", "error", err, "userID", userID, "platform", req.Platform)
+			respondError(w, http.StatusInternalServerError, "failed to save profile")
+			return
+		}
+		respondJSON(w, http.StatusOK, profile)
+	}
 }
 
 func handleRegister(deps Dependencies) http.HandlerFunc {
@@ -93,6 +141,10 @@ func handleRegister(deps Dependencies) http.HandlerFunc {
 			return
 		}
 		if err := deps.AuthService.Register(r.Context(), req.Email, req.Password); err != nil {
+			if errors.Is(err, auth.ErrEmailAlreadyRegistered) {
+				respondError(w, http.StatusConflict, err.Error())
+				return
+			}
 			respondError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
@@ -156,17 +208,40 @@ func handleOAuthCallback(deps Dependencies) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		provider := chi.URLParam(r, "provider")
 		code := r.URL.Query().Get("code")
-		
-		token, err := deps.OAuthService.HandleCallback(r.Context(), provider, code)
-		if err != nil {
-			deps.Logger.Error("OAuth callback failed", "error", err, "provider", provider)
-			http.Redirect(w, r, "http://localhost:3000/?error=oauth_failed", http.StatusTemporaryRedirect)
+		state := r.URL.Query().Get("state")
+		if code == "" || state == "" {
+			http.Redirect(w, r, fmt.Sprintf("%s/?error=oauth_failed", deps.Config.WebBaseURL), http.StatusTemporaryRedirect)
 			return
 		}
 
-		// Redirect back to frontend with the token
-		// In production, you might use a more secure way to pass the token
-		target := fmt.Sprintf("http://localhost:3000/dashboard?token=%s", token)
-		http.Redirect(w, r, target, http.StatusTemporaryRedirect)
+		token, err := deps.OAuthService.HandleCallback(r.Context(), provider, code, state)
+		if err != nil {
+			deps.Logger.Error("OAuth callback failed", "error", err, "provider", provider)
+			http.Redirect(w, r, fmt.Sprintf("%s/?error=oauth_failed", deps.Config.WebBaseURL), http.StatusTemporaryRedirect)
+			return
+		}
+
+		http.SetCookie(w, &http.Cookie{
+			Name:     "auth_token",
+			Value:    token,
+			Path:     "/",
+			MaxAge:   int((72 * time.Hour).Seconds()),
+			HttpOnly: true,
+			SameSite: http.SameSiteLaxMode,
+			Secure:   deps.Config.Env != "local",
+		})
+		http.Redirect(w, r, fmt.Sprintf("%s/dashboard", deps.Config.WebBaseURL), http.StatusTemporaryRedirect)
 	}
+}
+
+func splitCSV(value string) []string {
+	parts := strings.Split(value, ",")
+	items := make([]string, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			items = append(items, part)
+		}
+	}
+	return items
 }

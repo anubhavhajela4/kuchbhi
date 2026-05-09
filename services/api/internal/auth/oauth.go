@@ -29,14 +29,14 @@ func NewOAuthService(cfg config.Config, queries *generated.Queries, provider *Pr
 			ClientSecret: cfg.GithubClientSecret,
 			Endpoint:     github.Endpoint,
 			Scopes:       []string{"user:email"},
-			RedirectURL:  "http://localhost:8081/auth/oauth/github/callback",
+			RedirectURL:  fmt.Sprintf("%s/auth/oauth/github/callback", cfg.APIPublicBaseURL),
 		},
 		googleConfig: &oauth2.Config{
 			ClientID:     cfg.GoogleClientID,
 			ClientSecret: cfg.GoogleClientSecret,
 			Endpoint:     google.Endpoint,
 			Scopes:       []string{"https://www.googleapis.com/auth/userinfo.email"},
-			RedirectURL:  "http://localhost:8081/auth/oauth/google/callback",
+			RedirectURL:  fmt.Sprintf("%s/auth/oauth/google/callback", cfg.APIPublicBaseURL),
 		},
 		queries:  queries,
 		provider: provider,
@@ -44,7 +44,11 @@ func NewOAuthService(cfg config.Config, queries *generated.Queries, provider *Pr
 }
 
 func (s *OAuthService) GetAuthURL(provider string) (string, error) {
-	state := "random-state" // In production, use a secure CSRF state
+	state, err := s.provider.GenerateOAuthState(provider)
+	if err != nil {
+		return "", err
+	}
+
 	switch provider {
 	case "github":
 		return s.githubConfig.AuthCodeURL(state), nil
@@ -55,7 +59,11 @@ func (s *OAuthService) GetAuthURL(provider string) (string, error) {
 	}
 }
 
-func (s *OAuthService) HandleCallback(ctx context.Context, provider, code string) (string, error) {
+func (s *OAuthService) HandleCallback(ctx context.Context, provider, code, state string) (string, error) {
+	if err := s.provider.ValidateOAuthState(state, provider); err != nil {
+		return "", err
+	}
+
 	var conf *oauth2.Config
 	switch provider {
 	case "github":
