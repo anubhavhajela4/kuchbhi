@@ -11,13 +11,10 @@ coverage/
 
 # Go
 bin/
+*.exe
 *.test
 *.prof
 coverage.out
-
-# Generated
-services/api/internal/db/generated/*
-!services/api/internal/db/generated/README.md
 
 # Environment
 .env
