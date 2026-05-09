@@ -1,25 +1,27 @@
 package profiles
 
-import "context"
+import (
+	"context"
 
-type ConnectedProfile struct {
-	ID             string `json:"id"`
-	UserID         string `json:"userId"`
-	Platform       string `json:"platform"`
-	Handle         string `json:"handle"`
-	Status         string `json:"status"`
-	DataConfidence string `json:"dataConfidence"`
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/db/generated"
+)
+
+type Service struct {
+	db *generated.Queries
 }
 
-type Service struct{}
-
-func NewService() *Service {
-	return &Service{}
+func NewService(db *generated.Queries) *Service {
+	return &Service{db: db}
 }
 
-func (s *Service) List(ctx context.Context, userID string) ([]ConnectedProfile, error) {
-	_ = ctx
-	_ = userID
+func (s *Service) List(ctx context.Context, userID string) ([]generated.ConnectedProfile, error) {
+	return s.db.ListConnectedProfilesByUser(ctx, userID)
+}
 
-	return []ConnectedProfile{}, nil
+func (s *Service) Upsert(ctx context.Context, userID, platform, handle string) (generated.ConnectedProfile, error) {
+	return s.db.UpsertConnectedProfile(ctx, generated.UpsertConnectedProfileParams{
+		UserID:   userID,
+		Platform: platform,
+		Handle:   handle,
+	})
 }

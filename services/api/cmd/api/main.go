@@ -10,9 +10,12 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/auth"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/bootstrap"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/config"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/db"
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/db/generated"
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/profiles"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/server"
 )
 
@@ -28,15 +31,26 @@ func main() {
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 
-	// Check PostgreSQL connectivity at startup.
-	if err := db.CheckConnectivity(ctx, cfg.DatabaseURL); err != nil {
-		logger.Error("database startup failed", "error", err)
+	// Initialize Database Pool
+	dbPool, err := db.NewPool(ctx, cfg.DatabaseURL)
+	if err != nil {
+		logger.Error("failed to create database pool", "error", err)
 		os.Exit(1)
 	}
+	defer dbPool.Close()
+
+	// Initialize Services and Middleware
+	queries := generated.New(dbPool)
+	profilesService := profiles.NewService(queries)
+	authMiddleware := auth.NewMiddleware(cfg.SupabaseJWKSURL, cfg.SupabaseIssuer)
 
 	httpServer := &http.Server{
-		Addr:              cfg.HTTPAddr,
-		Handler:           server.NewRouter(server.Dependencies{Logger: logger}),
+		Addr: cfg.HTTPAddr,
+		Handler: server.NewRouter(server.Dependencies{
+			Logger:          logger,
+			AuthMiddleware:  authMiddleware,
+			ProfilesService: profilesService,
+		}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

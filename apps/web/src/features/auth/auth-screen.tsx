@@ -63,7 +63,11 @@ const modeCopy = {
   },
 } satisfies Record<AuthMode, Record<string, string>>;
 
+import { supabase } from "@/lib/supabase";
+import { useRouter } from "next/navigation";
+
 export function AuthScreen({ mode }: AuthScreenProps) {
+  const router = useRouter();
   const copy = modeCopy[mode];
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -76,23 +80,48 @@ export function AuthScreen({ mode }: AuthScreenProps) {
     setMessage(null);
     setIsSubmitting(true);
 
-    await new Promise((resolve) => setTimeout(resolve, 350));
-
-    if (mode === "forgot-password") {
-      setMessage("Mock reset accepted. Wire this to POST /auth/password-reset.");
+    try {
+      if (mode === "forgot-password") {
+        const { error } = await supabase.auth.resetPasswordForEmail(email);
+        if (error) throw error;
+        setMessage("Check your email for the password reset link!");
+      } else if (mode === "sign-in") {
+        const { error } = await supabase.auth.signInWithPassword({
+          email,
+          password,
+        });
+        if (error) throw error;
+        router.push("/dashboard");
+      } else {
+        const { error } = await supabase.auth.signUp({
+          email,
+          password,
+          options: {
+            data: { full_name: name },
+          },
+        });
+        if (error) throw error;
+        setMessage("Success! Check your email to confirm your account.");
+      }
+    } catch (err: any) {
+      setMessage(err.message || "An unexpected error occurred");
+    } finally {
       setIsSubmitting(false);
-      return;
     }
-
-    const endpoint = mode === "sign-in" ? "POST /auth/login" : "POST /auth/register";
-    const displayName = mode === "register" && name ? ` for ${name}` : "";
-
-    setMessage(`Mock auth accepted${displayName}. Wire this to ${endpoint}.`);
-    setIsSubmitting(false);
   }
 
-  function handleOAuth(provider: OAuthProvider) {
-    setMessage(`Mock OAuth selected. Wire this to GET /auth/oauth/${provider}.`);
+  async function handleOAuth(provider: OAuthProvider) {
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider,
+        options: {
+          redirectTo: `${window.location.origin}/dashboard`,
+        },
+      });
+      if (error) throw error;
+    } catch (err: any) {
+      setMessage(err.message || "OAuth failed");
+    }
   }
 
   return (
