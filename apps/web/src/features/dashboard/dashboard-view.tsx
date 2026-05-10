@@ -15,11 +15,11 @@ import {
   Trash2,
 } from "lucide-react";
 
-import { dashboardPreview } from "@/features/dashboard/mock-data";
-import { apiGet, apiPost } from "@/lib/api";
+import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
 import type {
   ActivityPoint,
   ConnectedProfile,
+  DashboardResponse,
   Platform,
   PlatformSolved,
   RatingPoint,
@@ -75,16 +75,56 @@ const nextSections = [
   },
 ];
 
+const emptyDashboard: DashboardResponse = {
+  user: {
+    id: "",
+    email: "",
+  },
+  profiles: [],
+  metrics: [
+    { label: "Solved", value: "0", detail: "Sync LeetCode to load totals" },
+    { label: "LC rating", value: "Unrated", detail: "Contest rating unavailable" },
+    { label: "30-day accepted", value: "0", detail: "Accepted submissions from sync" },
+    { label: "Consistency", value: "0", detail: "Active days in the last 7 days" },
+  ],
+  recentActivity: [],
+  strongTopics: [],
+  weakTopics: [],
+  todayPlan: {
+    focusTopic: "Pending analysis",
+    reason: "Study-plan generation will use synced profile data later.",
+    items: [],
+  },
+  ratingHistory: [],
+  activityTrend: [],
+  platformSolved: [],
+  topicRadar: [],
+  coachInsight: {
+    greeting: "Welcome",
+    focusTopic: "Connect LeetCode",
+    summary: "Connect and sync your LeetCode profile to populate live dashboard metrics.",
+    action: "AI analysis and personalized recommendations are intentionally left for the upcoming analysis service.",
+  },
+};
+
 export function DashboardView() {
+  const [dashboard, setDashboard] = useState<DashboardResponse>(emptyDashboard);
   const [profiles, setProfiles] = useState<ConnectedProfile[]>([]);
   const [loading, setLoading] = useState(true);
-  const [platform, setPlatform] = useState<Platform>("codeforces");
+  const [platform, setPlatform] = useState<Platform>("leetcode");
   const [handle, setHandle] = useState("");
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
+  const [submittingProfile, setSubmittingProfile] = useState(false);
+  const [syncingLeetCode, setSyncingLeetCode] = useState(false);
+
+  async function loadProfiles() {
+    const response = await apiGet<DashboardResponse>("/dashboard");
+    setDashboard(response);
+    setProfiles(response.profiles || []);
+  }
 
   useEffect(() => {
     async function loadData() {
-      // Handle OAuth redirect token
       const searchParams = new URLSearchParams(window.location.search);
       const urlToken = searchParams.get("token");
       if (urlToken) {
@@ -93,8 +133,7 @@ export function DashboardView() {
       }
 
       try {
-        const response = await apiGet<{ profiles: ConnectedProfile[] }>("/me");
-        setProfiles(response.profiles || []);
+        await loadProfiles();
       } catch (err) {
         console.error("Failed to fetch dashboard data:", err);
       } finally {
@@ -112,11 +151,11 @@ export function DashboardView() {
 
   const totalSolved = useMemo(
     () =>
-      dashboardPreview.platformSolved.reduce(
+      dashboard.platformSolved.reduce(
         (total, current) => total + current.solved,
         0,
       ),
-    [],
+    [dashboard.platformSolved],
   );
 
   async function handleAddProfile(event: FormEvent<HTMLFormElement>) {
@@ -124,23 +163,70 @@ export function DashboardView() {
     const trimmedHandle = handle.trim();
     if (!trimmedHandle) return;
 
+    if (platform !== "leetcode") {
+      setSyncMessage(`${platformLabels[platform]} integration is not wired yet. Use LeetCode for this flow.`);
+      return;
+    }
+
     try {
-      await apiPost("/profiles", { platform, handle: trimmedHandle });
-      setSyncMessage(`Profile ${trimmedHandle} added! Refreshing...`);
+      setSubmittingProfile(true);
+      const hasLeetCodeProfile = profiles.some((profile) => profile.platform === "leetcode");
+      const saved = hasLeetCodeProfile
+        ? await apiPatch<ConnectedProfile, { handle: string }>("/profiles/leetcode", {
+            handle: trimmedHandle,
+          })
+        : await apiPost<ConnectedProfile, { handle: string }>("/profiles/leetcode", {
+            handle: trimmedHandle,
+          });
+      setProfiles((prev) => [saved, ...prev.filter((profile) => profile.platform !== "leetcode")]);
+      setSyncMessage(
+        `LeetCode handle ${trimmedHandle} ${hasLeetCodeProfile ? "updated" : "connected"}. Run sync to fetch profile data.`,
+      );
       setHandle("");
-      // In a real app, you'd re-fetch here
+      await loadProfiles();
     } catch (err) {
       const error = err as Error;
       setSyncMessage(`Error: ${error.message}`);
+    } finally {
+      setSubmittingProfile(false);
     }
   }
 
-  function handleSyncPreview() {
-    setSyncMessage("Syncing profiles...");
+  async function handleSyncPreview() {
+    const leetcodeProfile = profiles.find((profile) => profile.platform === "leetcode");
+    if (!leetcodeProfile) {
+      setSyncMessage("Connect a LeetCode handle before running sync.");
+      return;
+    }
+
+    try {
+      setSyncingLeetCode(true);
+      setSyncMessage("Syncing LeetCode profile...");
+      await apiPost("/profiles/leetcode/sync", {});
+      setSyncMessage("LeetCode sync completed. Profile data has been stored.");
+      await loadProfiles();
+    } catch (err) {
+      const error = err as Error;
+      setSyncMessage(`Sync failed: ${error.message}`);
+    } finally {
+      setSyncingLeetCode(false);
+    }
   }
 
-  function handleRemoveProfile(id: string) {
-    setProfiles((prev) => prev.filter((p) => p.id !== id));
+  async function handleRemoveProfile(profile: ConnectedProfile) {
+    if (profile.platform !== "leetcode") {
+      setProfiles((prev) => prev.filter((item) => item.id !== profile.id));
+      return;
+    }
+
+    try {
+      await apiDelete<void>("/profiles/leetcode");
+      setProfiles((prev) => prev.filter((item) => item.id !== profile.id));
+      setSyncMessage("LeetCode profile removed.");
+    } catch (err) {
+      const error = err as Error;
+      setSyncMessage(`Remove failed: ${error.message}`);
+    }
   }
 
   if (loading) {
@@ -162,10 +248,10 @@ export function DashboardView() {
                 your cp snapshot
               </p>
               <h1 className="mt-4 max-w-2xl text-4xl font-bold leading-[1.05] sm:text-5xl">
-                {dashboardPreview.coachInsight.greeting}
+                {dashboard.coachInsight.greeting}
               </h1>
               <p className="mt-5 max-w-2xl text-base leading-8 text-muted-foreground">
-                {dashboardPreview.coachInsight.summary}
+                {dashboard.coachInsight.summary}
               </p>
             </div>
 
@@ -174,16 +260,16 @@ export function DashboardView() {
                 coach insight
               </p>
               <h2 className="mt-4 text-2xl font-semibold leading-tight">
-                Focus today: {dashboardPreview.coachInsight.focusTopic}
+                Focus today: {dashboard.coachInsight.focusTopic}
               </h2>
               <p className="mt-3 text-sm leading-6 text-muted-foreground">
-                {dashboardPreview.coachInsight.action}
+                {dashboard.coachInsight.action}
               </p>
             </div>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            {dashboardPreview.metrics.map((metric) => (
+            {dashboard.metrics.map((metric) => (
               <MetricTile
                 key={metric.label}
                 label={metric.label}
@@ -194,22 +280,33 @@ export function DashboardView() {
           </div>
 
           <div className="grid gap-4 rounded-xl border border-white/10 bg-black/20 p-4 md:grid-cols-3">
-            {dashboardPreview.weakTopics.map((topic) => (
-              <TopicBar
-                key={topic.topic}
-                label={topic.topic}
-                score={topic.score}
-                tone="weak"
-              />
-            ))}
-            {dashboardPreview.strongTopics.slice(0, 1).map((topic) => (
-              <TopicBar
-                key={topic.topic}
-                label={topic.topic}
-                score={topic.score}
-                tone="strong"
-              />
-            ))}
+            {[...dashboard.weakTopics, ...dashboard.strongTopics.slice(0, 1)].length ? (
+              <>
+                {dashboard.weakTopics.map((topic) => (
+                  <TopicBar
+                    key={topic.topic}
+                    label={topic.topic}
+                    score={topic.score}
+                    tone="weak"
+                  />
+                ))}
+                {dashboard.strongTopics.slice(0, 1).map((topic) => (
+                  <TopicBar
+                    key={topic.topic}
+                    label={topic.topic}
+                    score={topic.score}
+                    tone="strong"
+                  />
+                ))}
+              </>
+            ) : (
+              <div className="md:col-span-3">
+                <EmptyChart
+                  label="No topic data yet"
+                  detail="Run LeetCode sync to show topic counts from your public profile."
+                />
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -228,9 +325,10 @@ export function DashboardView() {
             className="flex h-9 items-center gap-2 rounded-md border border-white/10 bg-white/[0.03] px-3 text-xs font-semibold text-primary"
             type="button"
             onClick={handleSyncPreview}
+            disabled={syncingLeetCode}
           >
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            Sync
+            {syncingLeetCode ? "Syncing" : "Sync LC"}
           </button>
         </div>
 
@@ -247,26 +345,44 @@ export function DashboardView() {
           className="mt-4 rounded-lg border border-white/10 bg-black/40 p-3"
           onSubmit={handleAddProfile}
         >
-          <div className="grid gap-3 sm:grid-cols-[1fr_1.2fr] xl:grid-cols-1">
-            <label className="block text-sm font-medium">
-              Platform
-              <select
-                className="focus-ring mt-2 h-10 w-full rounded-md border border-white/10 bg-black px-3 text-sm"
-                value={platform}
-                onChange={(event) => setPlatform(event.target.value as Platform)}
+          <div className="grid grid-cols-3 gap-2">
+            {(["codeforces", "leetcode", "codechef"] satisfies Platform[]).map((option) => (
+              <button
+                className={`rounded-md border px-2 py-2 text-left transition ${
+                  platform === option
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "border-white/10 bg-white/[0.03] text-muted-foreground"
+                }`}
+                key={option}
+                onClick={() => {
+                  setPlatform(option);
+                  setSyncMessage(
+                    option === "leetcode"
+                      ? null
+                      : `${platformLabels[option]} will be connected after its backend API is ready.`,
+                  );
+                }}
+                type="button"
               >
-                <option value="codeforces">Codeforces</option>
-                <option value="leetcode">LeetCode</option>
-                <option value="codechef">CodeChef</option>
-              </select>
-            </label>
+                <span className="block font-mono text-[10px] uppercase">
+                  {platformLabels[option]}
+                </span>
+                <span
+                  className="mt-2 block h-1 rounded-full"
+                  style={{ backgroundColor: platformColors[option] }}
+                />
+              </button>
+            ))}
+          </div>
+
+          <div className="mt-3 grid gap-3">
             <label className="block text-sm font-medium">
-              Handle
+              {platformLabels[platform]} handle
               <input
                 className="focus-ring mt-2 h-10 w-full rounded-md border border-white/10 bg-black px-3 font-mono text-sm"
                 value={handle}
                 onChange={(event) => setHandle(event.target.value)}
-                placeholder="tourist"
+                placeholder={platform === "leetcode" ? "leetcode_handle" : "coming soon"}
                 required
               />
             </label>
@@ -274,9 +390,10 @@ export function DashboardView() {
           <button
             className="mt-3 flex h-10 w-full items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-bold text-primary-foreground shadow-glow"
             type="submit"
+            disabled={submittingProfile}
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
-            Save profile
+            {submittingProfile ? "Connecting..." : `Connect ${platformLabels[platform]}`}
           </button>
         </form>
 
@@ -302,7 +419,7 @@ export function DashboardView() {
         eyebrow="contest performance"
         footer="Backend target: GET /dashboard.ratingHistory"
       >
-        <RatingChart data={dashboardPreview.ratingHistory} />
+        <RatingChart data={dashboard.ratingHistory} />
       </ChartPanel>
 
       <div className="space-y-6">
@@ -311,7 +428,7 @@ export function DashboardView() {
           eyebrow="weekly activity"
           footer="Solved vs attempted preview."
         >
-          <ActivityBars data={dashboardPreview.activityTrend} />
+          <ActivityBars data={dashboard.activityTrend} />
         </ChartPanel>
 
         <div className="glass-panel rounded-xl p-4">
@@ -319,16 +436,85 @@ export function DashboardView() {
             platform breakdown
           </p>
           <div className="mt-4 space-y-4">
-            {dashboardPreview.platformSolved.map((entry) => (
-              <PlatformProgress
-                entry={entry}
-                key={entry.platform}
-                totalSolved={totalSolved}
-              />
-            ))}
+            {dashboard.platformSolved.length ? (
+              dashboard.platformSolved.map((entry) => (
+                <PlatformProgress
+                  entry={entry}
+                  key={entry.platform}
+                  totalSolved={totalSolved}
+                />
+              ))
+            ) : (
+              <p className="text-sm leading-6 text-muted-foreground">
+                Sync a LeetCode profile to load solved counts.
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="glass-panel rounded-xl p-4">
+          <p className="font-mono text-[11px] uppercase text-tertiary">
+            topic coverage
+          </p>
+          <div className="mt-4 space-y-3">
+            {dashboard.topicRadar.length ? (
+              dashboard.topicRadar.map((topic) => (
+                <TopicBar
+                  key={topic.topic}
+                  label={topic.topic}
+                  score={topic.score}
+                  tone="strong"
+                />
+              ))
+            ) : (
+              <p className="text-sm leading-6 text-muted-foreground">
+                Topic counts will appear after LeetCode sync.
+              </p>
+            )}
           </div>
         </div>
       </div>
+    </section>
+
+    <section className="glass-panel rounded-xl p-4">
+      <div className="mb-4 flex items-end justify-between gap-3">
+        <div>
+          <p className="font-mono text-[11px] uppercase text-tertiary">
+            recent leetcode activity
+          </p>
+          <h2 className="mt-1 text-xl font-semibold">Latest synced submissions</h2>
+        </div>
+      </div>
+      {dashboard.recentActivity.length ? (
+        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {dashboard.recentActivity.slice(0, 6).map((activity) => (
+            <div
+              className="rounded-lg border border-white/10 bg-black/30 p-4"
+              key={activity.id}
+            >
+              <div className="flex items-center justify-between gap-3">
+                <span className="rounded-full border border-white/10 px-2 py-1 font-mono text-[10px] uppercase text-muted-foreground">
+                  {activity.difficulty}
+                </span>
+                <span className={`font-mono text-[10px] uppercase ${verdictTone(activity.verdict)}`}>
+                  {activity.verdict.replaceAll("_", " ")}
+                </span>
+              </div>
+              <h3 className="mt-3 line-clamp-2 text-sm font-semibold">
+                {activity.title}
+              </h3>
+              <p className="mt-2 text-xs text-muted-foreground">
+                {formatDateTime(activity.submittedAt)}
+              </p>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <EmptyChart
+          label="No recent submissions yet"
+          detail="LeetCode only exposes public recent submissions. They will appear here when returned during sync."
+        />
+      )}
     </section>
 
     <section>
@@ -381,9 +567,9 @@ export function DashboardView() {
       </summary>
       <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
         <Endpoint label="Profiles" value="GET /profiles" />
-        <Endpoint label="Create" value="POST /profiles" />
-        <Endpoint label="Dashboard" value="GET /dashboard" />
-        <Endpoint label="Sync" value="POST /profiles/:id/sync" />
+        <Endpoint label="Create LC" value="POST /profiles/leetcode" />
+        <Endpoint label="Sync LC" value="POST /profiles/leetcode/sync" />
+        <Endpoint label="Delete LC" value="DELETE /profiles/leetcode" />
       </dl>
     </details>
   </div>
@@ -594,7 +780,7 @@ function ProfileCard({
   onRemove,
   profile,
 }: {
-  onRemove: (profileId: string) => void;
+  onRemove: (profile: ConnectedProfile) => void;
   profile: ConnectedProfile;
 }) {
   const color = platformColors[profile.platform];
@@ -630,7 +816,7 @@ function ProfileCard({
         <button
           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-white/10 bg-white/[0.03] text-danger"
           type="button"
-          onClick={() => onRemove(profile.id)}
+          onClick={() => onRemove(profile)}
           aria-label={`Remove ${profile.handle}`}
         >
           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -755,4 +941,24 @@ function formatLastSync(value: string | null) {
   }
 
   return `Last synced ${new Date(value).toLocaleDateString()}`;
+}
+
+function formatDateTime(value: string) {
+  if (!value) {
+    return "Sync time unavailable";
+  }
+
+  return new Date(value).toLocaleString();
+}
+
+function verdictTone(verdict: string) {
+  if (verdict === "accepted") {
+    return "text-success";
+  }
+
+  if (verdict === "time_limit" || verdict === "runtime_error") {
+    return "text-primary";
+  }
+
+  return "text-danger";
 }

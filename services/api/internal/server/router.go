@@ -12,6 +12,7 @@ import (
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/admin"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/auth"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/config"
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/dashboard"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/profiles"
 	profilesync "github.com/anubhavhajela4/kuchbhi/services/api/internal/sync"
 	"github.com/go-chi/chi/v5"
@@ -26,6 +27,7 @@ type Dependencies struct {
 	Config          config.Config
 	AuthMiddleware  *auth.Middleware
 	AuthService     *auth.Service
+	Dashboard       *dashboard.Service
 	OAuthService    *auth.OAuthService
 	ProfilesService *profiles.Service
 	Sync            *profilesync.Service
@@ -67,8 +69,8 @@ func NewRouter(deps Dependencies) http.Handler {
 		r.Use(deps.AuthMiddleware.Authenticate)
 
 		r.Get("/me", handleCurrentUser(deps))
+		r.Get("/dashboard", handleDashboard(deps))
 		r.Get("/profiles", handleListProfiles(deps))
-		r.Post("/profiles", handleUpsertProfile(deps))
 		r.Post("/profiles/leetcode", handleCreateLeetCodeProfile(deps))
 		r.Patch("/profiles/leetcode", handleUpdateLeetCodeProfile(deps))
 		r.Delete("/profiles/leetcode", handleDeleteLeetCodeProfile(deps))
@@ -100,6 +102,20 @@ func handleCurrentUser(deps Dependencies) http.HandlerFunc {
 	}
 }
 
+func handleDashboard(deps Dependencies) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		userID, _ := auth.UserIDFromContext(r.Context())
+		response, err := deps.Dashboard.Get(r.Context(), userID)
+		if err != nil {
+			deps.Logger.Error("failed to build dashboard", "error", err, "userID", userID)
+			respondError(w, http.StatusInternalServerError, "failed to load dashboard")
+			return
+		}
+
+		respondJSON(w, http.StatusOK, response)
+	}
+}
+
 func handleListProfiles(deps Dependencies) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		userID, _ := auth.UserIDFromContext(r.Context())
@@ -110,34 +126,6 @@ func handleListProfiles(deps Dependencies) http.HandlerFunc {
 			return
 		}
 		respondJSON(w, http.StatusOK, profiles)
-	}
-}
-
-func handleUpsertProfile(deps Dependencies) http.HandlerFunc {
-	type request struct {
-		Platform string `json:"platform"`
-		Handle   string `json:"handle"`
-	}
-
-	return func(w http.ResponseWriter, r *http.Request) {
-		userID, _ := auth.UserIDFromContext(r.Context())
-		var req request
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			respondError(w, http.StatusBadRequest, "invalid request body")
-			return
-		}
-		if strings.TrimSpace(req.Platform) == "" || strings.TrimSpace(req.Handle) == "" {
-			respondError(w, http.StatusBadRequest, "platform and handle are required")
-			return
-		}
-
-		profile, err := deps.ProfilesService.Upsert(r.Context(), userID, req.Platform, req.Handle)
-		if err != nil {
-			deps.Logger.Error("failed to upsert profile", "error", err, "userID", userID, "platform", req.Platform)
-			respondError(w, http.StatusInternalServerError, "failed to save profile")
-			return
-		}
-		respondJSON(w, http.StatusOK, profile)
 	}
 }
 

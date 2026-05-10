@@ -14,6 +14,7 @@ import (
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/auth"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/bootstrap"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/config"
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/dashboard"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/db"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/db/generated"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/platforms/leetcode"
@@ -65,6 +66,7 @@ func main() {
 
 	profileRepository := profiles.NewRepository(dbPool)
 	profileService := profiles.NewService(profileRepository)
+	dashboardService := dashboard.NewService(dbPool, profileService)
 
 	leetcodeClient := leetcode.NewClient(nil)
 	syncRepository := profilesync.NewRepository(dbPool)
@@ -79,6 +81,7 @@ func main() {
 			Config:          cfg,
 			AuthMiddleware:  authMiddleware,
 			AuthService:     authService,
+			Dashboard:       dashboardService,
 			OAuthService:    oauthService,
 			ProfilesService: profileService,
 			Sync:            syncService,
