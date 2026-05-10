@@ -11,6 +11,7 @@ type LeetCodeSyncResult struct {
 	TopicCount              int                       `json:"topicCount"`
 	LanguageCount           int                       `json:"languageCount"`
 	RecentSubmissionsStored int                       `json:"recentSubmissionsStored"`
+	RatingEventsStored      int                       `json:"ratingEventsStored"`
 	RecentProblemsEnriched  int                       `json:"recentProblemsEnriched"`
 	Window7Days             ActivityWindow            `json:"window7Days"`
 	Window30Days            ActivityWindow            `json:"window30Days"`

@@ -16,6 +16,7 @@ type Profile struct {
 	LanguageStats     []LanguageStat
 	Badges            []Badge
 	ContestRanking    *ContestRanking
+	ContestHistory    []ContestHistoryPoint
 	RecentSubmissions []RecentSubmission
 	RawPayload        json.RawMessage
 }
@@ -42,6 +43,16 @@ type ContestRanking struct {
 	Rating           float64 `json:"rating"`
 	GlobalRanking    int     `json:"globalRanking"`
 	TopPercentage    float64 `json:"topPercentage"`
+}
+
+type ContestHistoryPoint struct {
+	ContestID      string  `json:"contestId"`
+	ContestName    string  `json:"contestName"`
+	Rank           int     `json:"rank"`
+	Rating         float64 `json:"rating"`
+	RatedAtUnix    int64   `json:"ratedAtUnix"`
+	ProblemsSolved int     `json:"problemsSolved"`
+	TotalProblems  int     `json:"totalProblems"`
 }
 
 type RecentSubmission struct {
@@ -72,6 +83,7 @@ type graphQLError struct {
 type graphQLData struct {
 	MatchedUser          *matchedUser          `json:"matchedUser"`
 	UserContestRanking   *userContestRanking   `json:"userContestRanking"`
+	UserContestHistory   []contestHistoryRaw   `json:"userContestRankingHistory"`
 	RecentSubmissionList []recentSubmissionRaw `json:"recentSubmissionList"`
 	Question             *questionRaw          `json:"question"`
 }
@@ -129,6 +141,22 @@ type userContestRanking struct {
 	Rating                float64 `json:"rating"`
 	GlobalRanking         int     `json:"globalRanking"`
 	TopPercentage         float64 `json:"topPercentage"`
+}
+
+type contestHistoryRaw struct {
+	Attended            bool              `json:"attended"`
+	TrendDirection      string            `json:"trendDirection"`
+	ProblemsSolved      int               `json:"problemsSolved"`
+	TotalProblems       int               `json:"totalProblems"`
+	FinishTimeInSeconds int               `json:"finishTimeInSeconds"`
+	Rating              float64           `json:"rating"`
+	Ranking             int               `json:"ranking"`
+	Contest             contestHistoryRef `json:"contest"`
+}
+
+type contestHistoryRef struct {
+	Title     string `json:"title"`
+	StartTime int64  `json:"startTime"`
 }
 
 type recentSubmissionRaw struct {

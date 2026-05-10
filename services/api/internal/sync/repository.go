@@ -135,6 +135,11 @@ func (r *Repository) StoreLeetCodeSync(ctx context.Context, profile profiles.Con
 		return nil, err
 	}
 
+	storedRatingEvents, err := storeContestHistory(ctx, tx, profile, data.ContestHistory)
+	if err != nil {
+		return nil, err
+	}
+
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO platform_activity_summaries (
 			connected_profile_id,
@@ -210,10 +215,53 @@ func (r *Repository) StoreLeetCodeSync(ctx context.Context, profile profiles.Con
 		TopicCount:              len(data.TopicStats),
 		LanguageCount:           len(data.LanguageStats),
 		RecentSubmissionsStored: storedSubmissions,
+		RatingEventsStored:      storedRatingEvents,
 		RecentProblemsEnriched:  countEnrichedProblems(data.RecentSubmissions),
 		Window7Days:             activitySummary.Window7Days,
 		Window30Days:            activitySummary.Window30Days,
 	}, nil
+}
+
+func storeContestHistory(ctx context.Context, tx pgx.Tx, profile profiles.ConnectedProfile, history []leetcode.ContestHistoryPoint) (int, error) {
+	stored := 0
+	previousRating := 0
+
+	for _, point := range history {
+		if point.ContestID == "" || point.RatedAtUnix <= 0 {
+			continue
+		}
+
+		newRating := int(point.Rating + 0.5)
+		ratedAt := time.Unix(point.RatedAtUnix, 0).UTC()
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO rating_events (
+				user_id,
+				connected_profile_id,
+				platform,
+				contest_id,
+				contest_name,
+				rank,
+				old_rating,
+				new_rating,
+				rated_at
+			)
+			VALUES ($1, $2, 'leetcode', $3, $4, $5, $6, $7, $8)
+			ON CONFLICT (platform, connected_profile_id, contest_id)
+			DO UPDATE SET
+				contest_name = EXCLUDED.contest_name,
+				rank = EXCLUDED.rank,
+				old_rating = EXCLUDED.old_rating,
+				new_rating = EXCLUDED.new_rating,
+				rated_at = EXCLUDED.rated_at
+		`, profile.UserID, profile.ID, point.ContestID, point.ContestName, point.Rank, nullableRating(previousRating), newRating, ratedAt); err != nil {
+			return stored, fmt.Errorf("upsert leetcode rating event %q: %w", point.ContestID, err)
+		}
+
+		previousRating = newRating
+		stored++
+	}
+
+	return stored, nil
 }
 
 func storeRecentSubmissions(ctx context.Context, tx pgx.Tx, profile profiles.ConnectedProfile, submissions []leetcode.RecentSubmission) (int, error) {
@@ -286,6 +334,14 @@ func nullableInt(value *int) any {
 	}
 
 	return *value
+}
+
+func nullableRating(value int) any {
+	if value == 0 {
+		return nil
+	}
+
+	return value
 }
 
 func nullIfEmpty(value string) any {

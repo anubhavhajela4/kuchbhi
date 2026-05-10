@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/platforms/leetcode"
 	profilesync "github.com/anubhavhajela4/kuchbhi/services/api/internal/sync"
@@ -29,6 +30,12 @@ type leetcodeActivity struct {
 	RecentProblemDetails []profilesync.RecentProblemDetail
 	Window7Days          profilesync.ActivityWindow
 	Window30Days         profilesync.ActivityWindow
+}
+
+type ratingEvent struct {
+	ContestName string
+	NewRating   int
+	RatedAt     time.Time
 }
 
 func NewRepository(pool *pgxpool.Pool) *Repository {
@@ -152,4 +159,40 @@ func (r *Repository) GetLeetCodeActivity(ctx context.Context, userID string) (*l
 	}
 
 	return activity, nil
+}
+
+func (r *Repository) ListLeetCodeRatingEvents(ctx context.Context, userID string) ([]ratingEvent, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT
+			events.contest_name,
+			events.new_rating,
+			events.rated_at
+		FROM rating_events events
+		INNER JOIN connected_profiles profiles
+			ON profiles.id = events.connected_profile_id
+		WHERE events.user_id = $1
+			AND events.platform = 'leetcode'
+			AND profiles.platform = 'leetcode'
+			AND profiles.status = 'active'
+		ORDER BY events.rated_at ASC
+	`, userID)
+	if err != nil {
+		return nil, fmt.Errorf("list leetcode rating events: %w", err)
+	}
+	defer rows.Close()
+
+	events := []ratingEvent{}
+	for rows.Next() {
+		var event ratingEvent
+		if err := rows.Scan(&event.ContestName, &event.NewRating, &event.RatedAt); err != nil {
+			return nil, fmt.Errorf("scan leetcode rating event: %w", err)
+		}
+		events = append(events, event)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate leetcode rating events: %w", err)
+	}
+
+	return events, nil
 }

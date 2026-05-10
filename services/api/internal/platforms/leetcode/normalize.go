@@ -31,6 +31,7 @@ func normalizeProfile(payload []byte) (*Profile, error) {
 		LanguageStats:     normalizeLanguageStats(user.LanguageProblemCount),
 		Badges:            normalizeBadges(user.Badges),
 		ContestRanking:    normalizeContestRanking(response.Data.UserContestRanking),
+		ContestHistory:    normalizeContestHistory(response.Data.UserContestHistory),
 		RecentSubmissions: normalizeRecentSubmissions(response.Data.RecentSubmissionList),
 		RawPayload:        append([]byte(nil), payload...),
 	}
@@ -108,6 +109,27 @@ func normalizeContestRanking(raw *userContestRanking) *ContestRanking {
 		GlobalRanking:    raw.GlobalRanking,
 		TopPercentage:    raw.TopPercentage,
 	}
+}
+
+func normalizeContestHistory(rawHistory []contestHistoryRaw) []ContestHistoryPoint {
+	history := make([]ContestHistoryPoint, 0, len(rawHistory))
+	for _, point := range rawHistory {
+		if !point.Attended || point.Contest.Title == "" || point.Contest.StartTime <= 0 {
+			continue
+		}
+
+		history = append(history, ContestHistoryPoint{
+			ContestID:      fmt.Sprintf("%d", point.Contest.StartTime),
+			ContestName:    point.Contest.Title,
+			Rank:           point.Ranking,
+			Rating:         point.Rating,
+			RatedAtUnix:    point.Contest.StartTime,
+			ProblemsSolved: point.ProblemsSolved,
+			TotalProblems:  point.TotalProblems,
+		})
+	}
+
+	return history
 }
 
 func normalizeRecentSubmissions(rawSubmissions []recentSubmissionRaw) []RecentSubmission {

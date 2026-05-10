@@ -45,10 +45,15 @@ func (s *Service) Get(ctx context.Context, userID string) (*Response, error) {
 		return nil, err
 	}
 
-	return buildResponse(user, connectedProfiles, stats, activity), nil
+	ratingEvents, err := s.repository.ListLeetCodeRatingEvents(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	return buildResponse(user, connectedProfiles, stats, activity, ratingEvents), nil
 }
 
-func buildResponse(user User, connectedProfiles []profiles.ConnectedProfile, stats *leetcodeStats, activity *leetcodeActivity) *Response {
+func buildResponse(user User, connectedProfiles []profiles.ConnectedProfile, stats *leetcodeStats, activity *leetcodeActivity, ratingEvents []ratingEvent) *Response {
 	return &Response{
 		User:           user,
 		Profiles:       connectedProfiles,
@@ -57,7 +62,7 @@ func buildResponse(user User, connectedProfiles []profiles.ConnectedProfile, sta
 		StrongTopics:   buildStrongTopics(stats),
 		WeakTopics:     buildWeakTopics(stats),
 		TodayPlan:      placeholderPlan(),
-		RatingHistory:  buildRatingHistory(stats),
+		RatingHistory:  buildRatingHistory(stats, ratingEvents),
 		ActivityTrend:  buildActivityTrend(activity),
 		PlatformSolved: buildPlatformSolved(stats),
 		TopicRadar:     buildTopicRadar(stats),
@@ -175,14 +180,26 @@ func placeholderPlan() DailyPlan {
 	}
 }
 
-func buildRatingHistory(stats *leetcodeStats) []RatingPoint {
-	if stats == nil || stats.ContestRanking == nil || stats.ContestRanking.Rating <= 0 {
-		return []RatingPoint{}
+func buildRatingHistory(stats *leetcodeStats, events []ratingEvent) []RatingPoint {
+	if len(events) > 0 {
+		history := make([]RatingPoint, 0, len(events))
+		for _, event := range events {
+			history = append(history, RatingPoint{
+				Label:  event.RatedAt.Format("Jan 2006"),
+				Rating: event.NewRating,
+			})
+		}
+
+		return history
 	}
 
-	return []RatingPoint{
-		{Label: "Now", Rating: int(math.Round(stats.ContestRanking.Rating))},
+	if stats != nil && stats.ContestRanking != nil && stats.ContestRanking.Rating > 0 {
+		return []RatingPoint{
+			{Label: "Now", Rating: int(math.Round(stats.ContestRanking.Rating))},
+		}
 	}
+
+	return []RatingPoint{}
 }
 
 func buildActivityTrend(activity *leetcodeActivity) []ActivityPoint {

@@ -49,6 +49,16 @@ query leetcodeProfile($username: String!, $recentLimit: Int!) {
     globalRanking
     topPercentage
   }
+  userContestRankingHistory(username: $username) {
+    attended
+    rating
+    ranking
+    finishTimeInSeconds
+    contest {
+      title
+      startTime
+    }
+  }
   recentSubmissionList(username: $username, limit: $recentLimit) {
     id
     title

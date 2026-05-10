@@ -433,6 +433,7 @@ function RatingChart({ data }: { data: RatingPoint[] }) {
     const y = height - padding - ((point.rating - min) / range) * (height - padding * 2);
     return { ...point, x, y };
   });
+  const labelEvery = Math.max(1, Math.ceil(points.length / 6));
   const linePath = points
     .map((point, index) => `${index === 0 ? "M" : "L"} ${point.x} ${point.y}`)
     .join(" ");
@@ -482,21 +483,25 @@ function RatingChart({ data }: { data: RatingPoint[] }) {
         })}
         <path d={areaPath} fill="url(#nativeRatingGradient)" />
         <path d={linePath} fill="none" stroke="#adc6ff" strokeWidth="3" />
-        {points.map((point) => (
+        {points.map((point, index) => (
           <g key={point.label}>
             <circle cx={point.x} cy={point.y} fill="#050505" r="5" stroke="#2fd9f4" strokeWidth="2" />
-            <text
-              fill="#eef2ff"
-              fontSize="11"
-              textAnchor="middle"
-              x={point.x}
-              y={point.y - 12}
-            >
-              {point.rating}
-            </text>
-            <text fill="#c2c6d6" fontSize="12" textAnchor="middle" x={point.x} y={height - 8}>
-              {point.label}
-            </text>
+            {index === points.length - 1 ? (
+              <text
+                fill="#eef2ff"
+                fontSize="11"
+                textAnchor="middle"
+                x={point.x}
+                y={point.y - 12}
+              >
+                {point.rating}
+              </text>
+            ) : null}
+            {index % labelEvery === 0 || index === points.length - 1 ? (
+              <text fill="#c2c6d6" fontSize="11" textAnchor="middle" x={point.x} y={height - 8}>
+                {point.label}
+              </text>
+            ) : null}
           </g>
         ))}
         <text fill="#adc6ff" fontSize="13" textAnchor="end" x={width - padding} y={points[points.length - 1].y - 14}>
