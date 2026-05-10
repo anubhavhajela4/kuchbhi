@@ -28,13 +28,13 @@ SELECT * FROM users WHERE id = $1;
 SELECT * FROM users WHERE email = $1;
 
 -- name: UpdateUserOTP :exec
-UPDATE users 
-SET otp_code = $2, otp_expires_at = $3 
+UPDATE users
+SET otp_code = $2, otp_expires_at = $3
 WHERE email = $1;
 
 -- name: VerifyUser :exec
-UPDATE users 
-SET is_verified = TRUE, otp_code = NULL, otp_expires_at = NULL 
+UPDATE users
+SET is_verified = TRUE, otp_code = NULL, otp_expires_at = NULL
 WHERE id = $1;
 
 -- name: GetUserByGithubID :one

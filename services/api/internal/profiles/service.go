@@ -2,26 +2,42 @@ package profiles
 
 import (
 	"context"
-
-	"github.com/anubhavhajela4/kuchbhi/services/api/internal/db/generated"
+	"fmt"
+	"strings"
 )
 
 type Service struct {
-	db *generated.Queries
+	repository *Repository
 }
 
-func NewService(db *generated.Queries) *Service {
-	return &Service{db: db}
+func NewService(repository *Repository) *Service {
+	return &Service{
+		repository: repository,
+	}
 }
 
-func (s *Service) List(ctx context.Context, userID string) ([]generated.ConnectedProfile, error) {
-	return s.db.ListConnectedProfilesByUser(ctx, userID)
+func (s *Service) List(ctx context.Context, userID string) ([]ConnectedProfile, error) {
+	return s.repository.ListConnectedProfilesByUser(ctx, userID)
 }
 
-func (s *Service) Upsert(ctx context.Context, userID, platform, handle string) (generated.ConnectedProfile, error) {
-	return s.db.UpsertConnectedProfile(ctx, generated.UpsertConnectedProfileParams{
-		UserID:   userID,
-		Platform: platform,
-		Handle:   handle,
-	})
+func (s *Service) CreateLeetCodeProfile(ctx context.Context, userID string, handle string) (*ConnectedProfile, error) {
+	handle = strings.TrimSpace(handle)
+	if handle == "" {
+		return nil, fmt.Errorf("leetcode handle is required")
+	}
+
+	return s.repository.CreateLeetCodeProfile(ctx, userID, handle)
+}
+
+func (s *Service) UpdateLeetCodeProfile(ctx context.Context, userID string, handle string) (*ConnectedProfile, error) {
+	handle = strings.TrimSpace(handle)
+	if handle == "" {
+		return nil, fmt.Errorf("leetcode handle is required")
+	}
+
+	return s.repository.UpdateLeetCodeProfile(ctx, userID, handle)
+}
+
+func (s *Service) DeleteLeetCodeProfile(ctx context.Context, userID string) error {
+	return s.repository.DeleteLeetCodeProfile(ctx, userID)
 }

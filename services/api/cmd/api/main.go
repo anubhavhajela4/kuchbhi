@@ -10,13 +10,17 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/admin"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/auth"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/bootstrap"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/config"
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/dashboard"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/db"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/db/generated"
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/platforms/leetcode"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/profiles"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/server"
+	profilesync "github.com/anubhavhajela4/kuchbhi/services/api/internal/sync"
 )
 
 func main() {
@@ -35,20 +39,19 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Initialize Database Pool
-	dbPool, err := db.NewPool(ctx, cfg.DatabaseURL)
+	dbCtx, dbCancel := context.WithTimeout(ctx, 5*time.Second)
+	defer dbCancel()
+
+	dbPool, err := db.NewPool(dbCtx, cfg.DatabaseURL)
 	if err != nil {
-		logger.Error("failed to create database pool", "error", err)
+		logger.Error("database startup failed", "error", err)
 		os.Exit(1)
 	}
 	defer dbPool.Close()
 
-	// Initialize Services and Middleware
 	queries := generated.New(dbPool)
-	profilesService := profiles.NewService(queries)
 	authProvider := auth.NewProvider(cfg.JWTSecret)
 
-	// Email sender — nil means mock mode (OTP printed to terminal)
 	var emailSender *auth.EmailSender
 	if cfg.SMTPEmail != "" && cfg.SMTPPassword != "" {
 		emailSender = auth.NewEmailSender(cfg.SMTPEmail, cfg.SMTPPassword)
@@ -58,15 +61,31 @@ func main() {
 	oauthService := auth.NewOAuthService(cfg, queries, authProvider)
 	authMiddleware := auth.NewMiddleware(cfg.JWTSecret)
 
+	adminRepository := admin.NewRepository(dbPool)
+	adminService := admin.NewService(adminRepository)
+
+	profileRepository := profiles.NewRepository(dbPool)
+	profileService := profiles.NewService(profileRepository)
+	dashboardRepository := dashboard.NewRepository(dbPool)
+	dashboardService := dashboard.NewService(dashboardRepository, profileService)
+
+	leetcodeClient := leetcode.NewClient(nil)
+	syncRepository := profilesync.NewRepository(dbPool)
+	syncService := profilesync.NewService(profileRepository, syncRepository, leetcodeClient)
+
 	httpServer := &http.Server{
 		Addr: cfg.HTTPAddr,
 		Handler: server.NewRouter(server.Dependencies{
+			Admin:           adminService,
+			AdminToken:      cfg.AdminToken,
 			Logger:          logger,
 			Config:          cfg,
 			AuthMiddleware:  authMiddleware,
 			AuthService:     authService,
+			Dashboard:       dashboardService,
 			OAuthService:    oauthService,
-			ProfilesService: profilesService,
+			ProfilesService: profileService,
+			Sync:            syncService,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}

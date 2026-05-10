@@ -9,21 +9,28 @@ import (
 	"strings"
 	"time"
 
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/admin"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/auth"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/config"
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/dashboard"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/profiles"
+	profilesync "github.com/anubhavhajela4/kuchbhi/services/api/internal/sync"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/rs/cors"
 )
 
 type Dependencies struct {
+	Admin           *admin.Service
+	AdminToken      string
 	Logger          *slog.Logger
 	Config          config.Config
 	AuthMiddleware  *auth.Middleware
 	AuthService     *auth.Service
+	Dashboard       *dashboard.Service
 	OAuthService    *auth.OAuthService
 	ProfilesService *profiles.Service
+	Sync            *profilesync.Service
 }
 
 func NewRouter(deps Dependencies) http.Handler {
@@ -50,42 +57,63 @@ func NewRouter(deps Dependencies) http.Handler {
 		})
 	})
 
-	// Public Auth Routes
 	r.Route("/auth", func(r chi.Router) {
 		r.Post("/register", handleRegister(deps))
 		r.Post("/login", handleLogin(deps))
 		r.Post("/verify", handleVerify(deps))
-
-		// OAuth Routes
 		r.Get("/oauth/{provider}", handleOAuthLogin(deps))
 		r.Get("/oauth/{provider}/callback", handleOAuthCallback(deps))
 	})
 
-	// Protected Routes
 	r.Group(func(r chi.Router) {
 		r.Use(deps.AuthMiddleware.Authenticate)
 
-		r.Get("/me", func(w http.ResponseWriter, r *http.Request) {
-			userID, _ := auth.UserIDFromContext(r.Context())
-
-			profiles, err := deps.ProfilesService.List(r.Context(), userID)
-			if err != nil {
-				deps.Logger.Error("failed to list profiles", "error", err, "userID", userID)
-				respondError(w, http.StatusInternalServerError, "failed to fetch user profiles")
-				return
-			}
-
-			respondJSON(w, http.StatusOK, map[string]interface{}{
-				"id":       userID,
-				"profiles": profiles,
-			})
-		})
-
+		r.Get("/me", handleCurrentUser(deps))
+		r.Get("/dashboard", handleDashboard(deps))
 		r.Get("/profiles", handleListProfiles(deps))
-		r.Post("/profiles", handleUpsertProfile(deps))
+		r.Post("/profiles/leetcode", handleCreateLeetCodeProfile(deps))
+		r.Patch("/profiles/leetcode", handleUpdateLeetCodeProfile(deps))
+		r.Delete("/profiles/leetcode", handleDeleteLeetCodeProfile(deps))
+		r.Post("/profiles/leetcode/sync", handleSyncLeetCodeProfile(deps))
 	})
 
+	r.Get("/admin", handleAdminPage())
+	r.Get("/admin/api/tables", handleAdminListTables(deps))
+	r.Get("/admin/api/tables/{table}/rows", handleAdminReadTable(deps))
+
 	return r
+}
+
+func handleCurrentUser(deps Dependencies) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		userID, _ := auth.UserIDFromContext(r.Context())
+
+		profiles, err := deps.ProfilesService.List(r.Context(), userID)
+		if err != nil {
+			deps.Logger.Error("failed to list profiles", "error", err, "userID", userID)
+			respondError(w, http.StatusInternalServerError, "failed to fetch user profiles")
+			return
+		}
+
+		respondJSON(w, http.StatusOK, map[string]interface{}{
+			"id":       userID,
+			"profiles": profiles,
+		})
+	}
+}
+
+func handleDashboard(deps Dependencies) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		userID, _ := auth.UserIDFromContext(r.Context())
+		response, err := deps.Dashboard.Get(r.Context(), userID)
+		if err != nil {
+			deps.Logger.Error("failed to build dashboard", "error", err, "userID", userID)
+			respondError(w, http.StatusInternalServerError, "failed to load dashboard")
+			return
+		}
+
+		respondJSON(w, http.StatusOK, response)
+	}
 }
 
 func handleListProfiles(deps Dependencies) http.HandlerFunc {
@@ -98,34 +126,6 @@ func handleListProfiles(deps Dependencies) http.HandlerFunc {
 			return
 		}
 		respondJSON(w, http.StatusOK, profiles)
-	}
-}
-
-func handleUpsertProfile(deps Dependencies) http.HandlerFunc {
-	type request struct {
-		Platform string `json:"platform"`
-		Handle   string `json:"handle"`
-	}
-
-	return func(w http.ResponseWriter, r *http.Request) {
-		userID, _ := auth.UserIDFromContext(r.Context())
-		var req request
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			respondError(w, http.StatusBadRequest, "invalid request body")
-			return
-		}
-		if strings.TrimSpace(req.Platform) == "" || strings.TrimSpace(req.Handle) == "" {
-			respondError(w, http.StatusBadRequest, "platform and handle are required")
-			return
-		}
-
-		profile, err := deps.ProfilesService.Upsert(r.Context(), userID, req.Platform, req.Handle)
-		if err != nil {
-			deps.Logger.Error("failed to upsert profile", "error", err, "userID", userID, "platform", req.Platform)
-			respondError(w, http.StatusInternalServerError, "failed to save profile")
-			return
-		}
-		respondJSON(w, http.StatusOK, profile)
 	}
 }
 

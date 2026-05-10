@@ -18,6 +18,7 @@ type Config struct {
 	GoogleClientSecret string
 	SMTPEmail          string
 	SMTPPassword       string
+	AdminToken         string
 }
 
 func Load() Config {
@@ -37,6 +38,7 @@ func Load() Config {
 		GoogleClientSecret: env("GOOGLE_CLIENT_SECRET", ""),
 		SMTPEmail:          env("SMTP_EMAIL", ""),
 		SMTPPassword:       env("SMTP_PASSWORD", ""),
+		AdminToken:         env("ADMIN_TOKEN", ""),
 	}
 }
 

@@ -1,16 +1,50 @@
 package sync
 
-import "context"
+import (
+	"context"
+	"errors"
 
-type Service struct{}
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/platforms/leetcode"
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/profiles"
+)
 
-func NewService() *Service {
-	return &Service{}
+type LeetCodeClient interface {
+	FetchProfile(ctx context.Context, handle string) (*leetcode.Profile, error)
 }
 
-func (s *Service) EnqueueProfileSync(ctx context.Context, connectedProfileID string) error {
-	_ = ctx
-	_ = connectedProfileID
+type Service struct {
+	profiles       *profiles.Repository
+	repository     *Repository
+	leetcodeClient LeetCodeClient
+}
 
-	return nil
+func NewService(profileRepository *profiles.Repository, repository *Repository, leetcodeClient LeetCodeClient) *Service {
+	return &Service{
+		profiles:       profileRepository,
+		repository:     repository,
+		leetcodeClient: leetcodeClient,
+	}
+}
+
+func (s *Service) SyncLeetCodeProfile(ctx context.Context, userID string) (*LeetCodeSyncResult, error) {
+	profile, err := s.profiles.GetLeetCodeProfile(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := s.profiles.MarkProfileSyncing(ctx, profile.ID); err != nil {
+		return nil, err
+	}
+
+	data, err := s.leetcodeClient.FetchProfile(ctx, profile.Handle)
+	if err != nil {
+		markErr := s.profiles.MarkProfileFailed(ctx, profile.ID, err.Error())
+		if markErr != nil {
+			return nil, errors.Join(err, markErr)
+		}
+
+		return nil, err
+	}
+
+	return s.repository.StoreLeetCodeSync(ctx, *profile, data)
 }
