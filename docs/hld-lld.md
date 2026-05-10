@@ -99,10 +99,10 @@ Return data confidence and warnings
 ### Initial API Contract
 
 ```txt
-GET    /health
-GET    /me
-GET    /profiles
-POST   /profiles
+GET    /health              (Done)
+GET    /me                  (Done - Supabase JWT verified)
+GET    /profiles            (Done)
+POST   /profiles            (Implemented - Body parsing pending)
 PATCH  /profiles/{id}
 DELETE /profiles/{id}
 POST   /profiles/{id}/sync

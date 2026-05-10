@@ -34,6 +34,79 @@ func (r *Repository) EnsureUser(ctx context.Context, userID string, email string
 	return nil
 }
 
+func (r *Repository) ListConnectedProfilesByUser(ctx context.Context, userID string) ([]ConnectedProfile, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT
+			id::text,
+			user_id::text,
+			platform::text,
+			handle,
+			status::text,
+			data_confidence::text,
+			last_synced_at,
+			last_error
+		FROM connected_profiles
+		WHERE user_id = $1
+		ORDER BY created_at ASC
+	`, userID)
+	if err != nil {
+		return nil, fmt.Errorf("list connected profiles: %w", err)
+	}
+	defer rows.Close()
+
+	var result []ConnectedProfile
+	for rows.Next() {
+		profile, err := scanConnectedProfile(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan connected profile: %w", err)
+		}
+		result = append(result, *profile)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate connected profiles: %w", err)
+	}
+
+	return result, nil
+}
+
+func (r *Repository) UpsertConnectedProfile(ctx context.Context, userID string, platform string, handle string) (*ConnectedProfile, error) {
+	row := r.pool.QueryRow(ctx, `
+		INSERT INTO connected_profiles (
+			user_id,
+			platform,
+			handle,
+			status,
+			data_confidence
+		)
+		VALUES ($1, $2, $3, 'pending', 'low')
+		ON CONFLICT (user_id, platform)
+		DO UPDATE SET
+			handle = EXCLUDED.handle,
+			status = 'pending',
+			data_confidence = 'low',
+			last_synced_at = NULL,
+			last_error = NULL,
+			updated_at = now()
+		RETURNING
+			id::text,
+			user_id::text,
+			platform::text,
+			handle,
+			status::text,
+			data_confidence::text,
+			last_synced_at,
+			last_error
+	`, userID, platform, handle)
+
+	profile, err := scanConnectedProfile(row)
+	if err != nil {
+		return nil, fmt.Errorf("upsert connected profile: %w", err)
+	}
+
+	return profile, nil
+}
+
 func (r *Repository) CreateLeetCodeProfile(ctx context.Context, userID string, handle string) (*ConnectedProfile, error) {
 	row := r.pool.QueryRow(ctx, `
 		INSERT INTO connected_profiles (

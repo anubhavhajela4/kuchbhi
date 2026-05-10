@@ -26,11 +26,7 @@ func NewService(profileRepository *profiles.Repository, repository *Repository, 
 	}
 }
 
-func (s *Service) SyncLeetCodeProfile(ctx context.Context, userID string, email string) (*LeetCodeSyncResult, error) {
-	if err := s.profiles.EnsureUser(ctx, userID, email); err != nil {
-		return nil, err
-	}
-
+func (s *Service) SyncLeetCodeProfile(ctx context.Context, userID string) (*LeetCodeSyncResult, error) {
 	profile, err := s.profiles.GetLeetCodeProfile(ctx, userID)
 	if err != nil {
 		return nil, err

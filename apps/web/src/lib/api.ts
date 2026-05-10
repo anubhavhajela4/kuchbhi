@@ -1,6 +1,11 @@
-const apiBaseUrl =
-  process.env.NEXT_PUBLIC_API_BASE_URL?.replace(/\/$/, "") ??
-  "http://localhost:8080";
+export const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL?.replace(
+  /\/$/,
+  "",
+);
+
+if (!apiBaseUrl) {
+  throw new Error("NEXT_PUBLIC_API_BASE_URL is required");
+}
 
 type RequestOptions<TBody> = {
   accessToken?: string;
@@ -14,7 +19,7 @@ export async function apiGet<TResponse>(
   return apiRequest<TResponse, never>("GET", path, { accessToken });
 }
 
-export async function apiPost<TResponse, TBody>(
+export async function apiPost<TResponse, TBody = unknown>(
   path: string,
   body: TBody,
   accessToken?: string,
@@ -22,7 +27,7 @@ export async function apiPost<TResponse, TBody>(
   return apiRequest<TResponse, TBody>("POST", path, { accessToken, body });
 }
 
-export async function apiPatch<TResponse, TBody>(
+export async function apiPatch<TResponse, TBody = unknown>(
   path: string,
   body: TBody,
   accessToken?: string,
@@ -50,8 +55,9 @@ async function apiRequest<TResponse, TBody>(
     headers.set("Content-Type", "application/json");
   }
 
-  if (options.accessToken) {
-    headers.set("Authorization", `Bearer ${options.accessToken}`);
+  const token = options.accessToken || (typeof window !== "undefined" ? localStorage.getItem("auth_token") : null);
+  if (token) {
+    headers.set("Authorization", `Bearer ${token}`);
   }
 
   const response = await fetch(`${apiBaseUrl}${path}`, {
@@ -60,6 +66,7 @@ async function apiRequest<TResponse, TBody>(
     body:
       options.body === undefined ? undefined : JSON.stringify(options.body),
     cache: "no-store",
+    credentials: "include",
   });
 
   if (!response.ok) {

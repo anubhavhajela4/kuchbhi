@@ -10,7 +10,7 @@ import (
 func NewPool(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 	pool, err := pgxpool.New(ctx, databaseURL)
 	if err != nil {
-		return nil, fmt.Errorf("connect to database: %w", err)
+		return nil, fmt.Errorf("create connection pool: %w", err)
 	}
 
 	if err := pool.Ping(ctx); err != nil {
@@ -26,7 +26,6 @@ func CheckConnectivity(ctx context.Context, databaseURL string) error {
 	if err != nil {
 		return err
 	}
-	defer pool.Close()
-
+	pool.Close()
 	return nil
 }

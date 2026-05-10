@@ -5,13 +5,9 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/auth"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/platforms/leetcode"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/profiles"
-)
-
-const (
-	temporaryUserID    = "00000000-0000-0000-0000-000000000001"
-	temporaryUserEmail = "local-dev@example.com"
 )
 
 type createLeetCodeProfileRequest struct {
@@ -24,10 +20,11 @@ type updateLeetCodeProfileRequest struct {
 
 func handleCreateLeetCodeProfile(deps Dependencies) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if deps.Profiles == nil {
+		if deps.ProfilesService == nil {
 			respondError(w, http.StatusInternalServerError, "profile service is not configured")
 			return
 		}
+		userID, _ := auth.UserIDFromContext(r.Context())
 
 		var request createLeetCodeProfileRequest
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
@@ -35,10 +32,9 @@ func handleCreateLeetCodeProfile(deps Dependencies) http.HandlerFunc {
 			return
 		}
 
-		profile, err := deps.Profiles.CreateLeetCodeProfile(
+		profile, err := deps.ProfilesService.CreateLeetCodeProfile(
 			r.Context(),
-			temporaryUserID,
-			temporaryUserEmail,
+			userID,
 			request.Handle,
 		)
 		if err != nil {
@@ -57,10 +53,11 @@ func handleCreateLeetCodeProfile(deps Dependencies) http.HandlerFunc {
 
 func handleUpdateLeetCodeProfile(deps Dependencies) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if deps.Profiles == nil {
+		if deps.ProfilesService == nil {
 			respondError(w, http.StatusInternalServerError, "profile service is not configured")
 			return
 		}
+		userID, _ := auth.UserIDFromContext(r.Context())
 
 		var request updateLeetCodeProfileRequest
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
@@ -68,10 +65,9 @@ func handleUpdateLeetCodeProfile(deps Dependencies) http.HandlerFunc {
 			return
 		}
 
-		profile, err := deps.Profiles.UpdateLeetCodeProfile(
+		profile, err := deps.ProfilesService.UpdateLeetCodeProfile(
 			r.Context(),
-			temporaryUserID,
-			temporaryUserEmail,
+			userID,
 			request.Handle,
 		)
 		if err != nil {
@@ -90,15 +86,15 @@ func handleUpdateLeetCodeProfile(deps Dependencies) http.HandlerFunc {
 
 func handleDeleteLeetCodeProfile(deps Dependencies) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if deps.Profiles == nil {
+		if deps.ProfilesService == nil {
 			respondError(w, http.StatusInternalServerError, "profile service is not configured")
 			return
 		}
+		userID, _ := auth.UserIDFromContext(r.Context())
 
-		err := deps.Profiles.DeleteLeetCodeProfile(
+		err := deps.ProfilesService.DeleteLeetCodeProfile(
 			r.Context(),
-			temporaryUserID,
-			temporaryUserEmail,
+			userID,
 		)
 		if err != nil {
 			switch {
@@ -120,11 +116,11 @@ func handleSyncLeetCodeProfile(deps Dependencies) http.HandlerFunc {
 			respondError(w, http.StatusInternalServerError, "sync service is not configured")
 			return
 		}
+		userID, _ := auth.UserIDFromContext(r.Context())
 
 		result, err := deps.Sync.SyncLeetCodeProfile(
 			r.Context(),
-			temporaryUserID,
-			temporaryUserEmail,
+			userID,
 		)
 		if err != nil {
 			switch {

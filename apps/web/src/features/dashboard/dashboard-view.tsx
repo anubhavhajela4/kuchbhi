@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import type { FormEvent, ReactNode } from "react";
-import { useMemo, useState } from "react";
 import {
   Activity,
   ArrowRight,
@@ -17,6 +16,7 @@ import {
 } from "lucide-react";
 
 import { dashboardPreview } from "@/features/dashboard/mock-data";
+import { apiGet, apiPost } from "@/lib/api";
 import type {
   ActivityPoint,
   ConnectedProfile,
@@ -24,6 +24,7 @@ import type {
   PlatformSolved,
   RatingPoint,
 } from "@/types/api";
+import { useEffect, useMemo, useState } from "react";
 
 const platformLabels: Record<Platform, string> = {
   codeforces: "Codeforces",
@@ -75,10 +76,34 @@ const nextSections = [
 ];
 
 export function DashboardView() {
-  const [profiles, setProfiles] = useState(dashboardPreview.profiles);
+  const [profiles, setProfiles] = useState<ConnectedProfile[]>([]);
+  const [loading, setLoading] = useState(true);
   const [platform, setPlatform] = useState<Platform>("codeforces");
   const [handle, setHandle] = useState("");
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    async function loadData() {
+      // Handle OAuth redirect token
+      const searchParams = new URLSearchParams(window.location.search);
+      const urlToken = searchParams.get("token");
+      if (urlToken) {
+        localStorage.setItem("auth_token", urlToken);
+        window.history.replaceState({}, document.title, "/dashboard");
+      }
+
+      try {
+        const response = await apiGet<{ profiles: ConnectedProfile[] }>("/me");
+        setProfiles(response.profiles || []);
+      } catch (err) {
+        console.error("Failed to fetch dashboard data:", err);
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    loadData();
+  }, []);
 
   const activeProfiles = useMemo(
     () => profiles.filter((profile) => profile.status === "active").length,
@@ -94,278 +119,275 @@ export function DashboardView() {
     [],
   );
 
-  function handleAddProfile(event: FormEvent<HTMLFormElement>) {
+  async function handleAddProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
     const trimmedHandle = handle.trim();
+    if (!trimmedHandle) return;
 
-    if (!trimmedHandle) {
-      return;
+    try {
+      await apiPost("/profiles", { platform, handle: trimmedHandle });
+      setSyncMessage(`Profile ${trimmedHandle} added! Refreshing...`);
+      setHandle("");
+      // In a real app, you'd re-fetch here
+    } catch (err) {
+      const error = err as Error;
+      setSyncMessage(`Error: ${error.message}`);
     }
-
-    const nextProfile: ConnectedProfile = {
-      id: `${platform}-${trimmedHandle}`,
-      platform,
-      handle: trimmedHandle,
-      status: "pending",
-      dataConfidence: "low",
-      lastSyncedAt: null,
-    };
-
-    setProfiles((currentProfiles) => [
-      nextProfile,
-      ...currentProfiles.filter((profile) => profile.platform !== platform),
-    ]);
-    setHandle("");
-  }
-
-  function handleRemoveProfile(profileId: string) {
-    setProfiles((currentProfiles) =>
-      currentProfiles.filter((profile) => profile.id !== profileId),
-    );
   }
 
   function handleSyncPreview() {
-    setSyncMessage("Mock sync queued. Wire this to POST /profiles/:id/sync.");
+    setSyncMessage("Syncing profiles...");
+  }
+
+  function handleRemoveProfile(id: string) {
+    setProfiles((prev) => prev.filter((p) => p.id !== id));
+  }
+
+  if (loading) {
+    return (
+      <div className="flex h-96 items-center justify-center font-mono text-primary">
+        Initializing coach engine...
+      </div>
+    );
   }
 
   return (
-    <div className="space-y-6">
-      <section className="grid gap-6 xl:grid-cols-[1fr_380px]">
-        <div className="glass-panel overflow-hidden rounded-xl shadow-glow">
-          <div className="space-y-8 p-6 lg:p-8">
-            <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
-              <div>
-                <p className="font-mono text-[11px] uppercase text-tertiary">
-                  your cp snapshot
-                </p>
-                <h1 className="mt-4 max-w-2xl text-4xl font-bold leading-[1.05] sm:text-5xl">
-                  {dashboardPreview.coachInsight.greeting}
-                </h1>
-                <p className="mt-5 max-w-2xl text-base leading-8 text-muted-foreground">
-                  {dashboardPreview.coachInsight.summary}
-                </p>
-              </div>
-
-              <div className="rounded-xl border border-tertiary/20 bg-[linear-gradient(180deg,rgba(47,217,244,0.08),rgba(47,217,244,0.025))] p-5">
-                <p className="font-mono text-[11px] uppercase text-tertiary">
-                  coach insight
-                </p>
-                <h2 className="mt-4 text-2xl font-semibold leading-tight">
-                  Focus today: {dashboardPreview.coachInsight.focusTopic}
-                </h2>
-                <p className="mt-3 text-sm leading-6 text-muted-foreground">
-                  {dashboardPreview.coachInsight.action}
-                </p>
-              </div>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              {dashboardPreview.metrics.map((metric) => (
-                <MetricTile
-                  key={metric.label}
-                  label={metric.label}
-                  value={metric.value}
-                  detail={metric.detail}
-                />
-              ))}
-            </div>
-
-            <div className="grid gap-4 rounded-xl border border-white/10 bg-black/20 p-4 md:grid-cols-3">
-              {dashboardPreview.weakTopics.map((topic) => (
-                <TopicBar
-                  key={topic.topic}
-                  label={topic.topic}
-                  score={topic.score}
-                  tone="weak"
-                />
-              ))}
-              {dashboardPreview.strongTopics.slice(0, 1).map((topic) => (
-                <TopicBar
-                  key={topic.topic}
-                  label={topic.topic}
-                  score={topic.score}
-                  tone="strong"
-                />
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <aside className="glass-panel rounded-xl p-4">
-          <div className="flex items-center justify-between">
+  <div className="space-y-6">
+    <section className="grid gap-6 xl:grid-cols-[1fr_380px]">
+      <div className="glass-panel overflow-hidden rounded-xl shadow-glow">
+        <div className="space-y-8 p-6 lg:p-8">
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
             <div>
               <p className="font-mono text-[11px] uppercase text-tertiary">
-                connected handles
+                your cp snapshot
               </p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {activeProfiles} active of {profiles.length}
+              <h1 className="mt-4 max-w-2xl text-4xl font-bold leading-[1.05] sm:text-5xl">
+                {dashboardPreview.coachInsight.greeting}
+              </h1>
+              <p className="mt-5 max-w-2xl text-base leading-8 text-muted-foreground">
+                {dashboardPreview.coachInsight.summary}
               </p>
             </div>
-            <button
-              className="flex h-9 items-center gap-2 rounded-md border border-white/10 bg-white/[0.03] px-3 text-xs font-semibold text-primary"
-              type="button"
-              onClick={handleSyncPreview}
-            >
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-              Sync
-            </button>
+
+            <div className="rounded-xl border border-tertiary/20 bg-[linear-gradient(180deg,rgba(47,217,244,0.08),rgba(47,217,244,0.025))] p-5">
+              <p className="font-mono text-[11px] uppercase text-tertiary">
+                coach insight
+              </p>
+              <h2 className="mt-4 text-2xl font-semibold leading-tight">
+                Focus today: {dashboardPreview.coachInsight.focusTopic}
+              </h2>
+              <p className="mt-3 text-sm leading-6 text-muted-foreground">
+                {dashboardPreview.coachInsight.action}
+              </p>
+            </div>
           </div>
 
-          {syncMessage ? (
-            <p
-              className="mt-3 rounded-md border border-primary/20 bg-primary/10 px-3 py-2 text-xs text-muted-foreground"
-              role="status"
-            >
-              {syncMessage}
-            </p>
-          ) : null}
-
-          <form
-            className="mt-4 rounded-lg border border-white/10 bg-black/40 p-3"
-            onSubmit={handleAddProfile}
-          >
-            <div className="grid gap-3 sm:grid-cols-[1fr_1.2fr] xl:grid-cols-1">
-              <label className="block text-sm font-medium">
-                Platform
-                <select
-                  className="focus-ring mt-2 h-10 w-full rounded-md border border-white/10 bg-black px-3 text-sm"
-                  value={platform}
-                  onChange={(event) => setPlatform(event.target.value as Platform)}
-                >
-                  <option value="codeforces">Codeforces</option>
-                  <option value="leetcode">LeetCode</option>
-                  <option value="codechef">CodeChef</option>
-                </select>
-              </label>
-              <label className="block text-sm font-medium">
-                Handle
-                <input
-                  className="focus-ring mt-2 h-10 w-full rounded-md border border-white/10 bg-black px-3 font-mono text-sm"
-                  value={handle}
-                  onChange={(event) => setHandle(event.target.value)}
-                  placeholder="tourist"
-                  required
-                />
-              </label>
-            </div>
-            <button
-              className="mt-3 flex h-10 w-full items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-bold text-primary-foreground shadow-glow"
-              type="submit"
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              Save profile
-            </button>
-          </form>
-
-          <div className="mt-4 space-y-3">
-            {profiles.length ? (
-              profiles.map((profile) => (
-                <ProfileCard
-                  key={profile.id}
-                  profile={profile}
-                  onRemove={handleRemoveProfile}
-                />
-              ))
-            ) : (
-              <EmptyProfiles />
-            )}
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            {dashboardPreview.metrics.map((metric) => (
+              <MetricTile
+                key={metric.label}
+                label={metric.label}
+                value={metric.value}
+                detail={metric.detail}
+              />
+            ))}
           </div>
-        </aside>
-      </section>
 
-      <section className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
-        <ChartPanel
-          title="Rating trajectory"
-          eyebrow="contest performance"
-          footer="Backend target: GET /dashboard.ratingHistory"
-        >
-          <RatingChart data={dashboardPreview.ratingHistory} />
-        </ChartPanel>
-
-        <div className="space-y-6">
-          <ChartPanel
-            title="Practice rhythm"
-            eyebrow="weekly activity"
-            footer="Solved vs attempted preview."
-          >
-            <ActivityBars data={dashboardPreview.activityTrend} />
-          </ChartPanel>
-
-          <div className="glass-panel rounded-xl p-4">
-            <p className="font-mono text-[11px] uppercase text-tertiary">
-              platform breakdown
-            </p>
-            <div className="mt-4 space-y-4">
-              {dashboardPreview.platformSolved.map((entry) => (
-                <PlatformProgress
-                  entry={entry}
-                  key={entry.platform}
-                  totalSolved={totalSolved}
-                />
-              ))}
-            </div>
+          <div className="grid gap-4 rounded-xl border border-white/10 bg-black/20 p-4 md:grid-cols-3">
+            {dashboardPreview.weakTopics.map((topic) => (
+              <TopicBar
+                key={topic.topic}
+                label={topic.topic}
+                score={topic.score}
+                tone="weak"
+              />
+            ))}
+            {dashboardPreview.strongTopics.slice(0, 1).map((topic) => (
+              <TopicBar
+                key={topic.topic}
+                label={topic.topic}
+                score={topic.score}
+                tone="strong"
+              />
+            ))}
           </div>
         </div>
-      </section>
+      </div>
 
-      <section>
-        <div className="mb-3 flex items-end justify-between gap-3">
+      <aside className="glass-panel rounded-xl p-4">
+        <div className="flex items-center justify-between">
           <div>
             <p className="font-mono text-[11px] uppercase text-tertiary">
-              next up
+              connected handles
             </p>
-            <h2 className="mt-1 text-xl font-semibold">Keep moving</h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {activeProfiles} active of {profiles.length}
+            </p>
+          </div>
+          <button
+            className="flex h-9 items-center gap-2 rounded-md border border-white/10 bg-white/[0.03] px-3 text-xs font-semibold text-primary"
+            type="button"
+            onClick={handleSyncPreview}
+          >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            Sync
+          </button>
+        </div>
+
+        {syncMessage ? (
+          <p
+            className="mt-3 rounded-md border border-primary/20 bg-primary/10 px-3 py-2 text-xs text-muted-foreground"
+            role="status"
+          >
+            {syncMessage}
+          </p>
+        ) : null}
+
+        <form
+          className="mt-4 rounded-lg border border-white/10 bg-black/40 p-3"
+          onSubmit={handleAddProfile}
+        >
+          <div className="grid gap-3 sm:grid-cols-[1fr_1.2fr] xl:grid-cols-1">
+            <label className="block text-sm font-medium">
+              Platform
+              <select
+                className="focus-ring mt-2 h-10 w-full rounded-md border border-white/10 bg-black px-3 text-sm"
+                value={platform}
+                onChange={(event) => setPlatform(event.target.value as Platform)}
+              >
+                <option value="codeforces">Codeforces</option>
+                <option value="leetcode">LeetCode</option>
+                <option value="codechef">CodeChef</option>
+              </select>
+            </label>
+            <label className="block text-sm font-medium">
+              Handle
+              <input
+                className="focus-ring mt-2 h-10 w-full rounded-md border border-white/10 bg-black px-3 font-mono text-sm"
+                value={handle}
+                onChange={(event) => setHandle(event.target.value)}
+                placeholder="tourist"
+                required
+              />
+            </label>
+          </div>
+          <button
+            className="mt-3 flex h-10 w-full items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-bold text-primary-foreground shadow-glow"
+            type="submit"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            Save profile
+          </button>
+        </form>
+
+        <div className="mt-4 space-y-3">
+          {profiles.length ? (
+            profiles.map((profile) => (
+              <ProfileCard
+                key={profile.id}
+                profile={profile}
+                onRemove={handleRemoveProfile}
+              />
+            ))
+          ) : (
+            <EmptyProfiles />
+          )}
+        </div>
+      </aside>
+    </section>
+
+    <section className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
+      <ChartPanel
+        title="Rating trajectory"
+        eyebrow="contest performance"
+        footer="Backend target: GET /dashboard.ratingHistory"
+      >
+        <RatingChart data={dashboardPreview.ratingHistory} />
+      </ChartPanel>
+
+      <div className="space-y-6">
+        <ChartPanel
+          title="Practice rhythm"
+          eyebrow="weekly activity"
+          footer="Solved vs attempted preview."
+        >
+          <ActivityBars data={dashboardPreview.activityTrend} />
+        </ChartPanel>
+
+        <div className="glass-panel rounded-xl p-4">
+          <p className="font-mono text-[11px] uppercase text-tertiary">
+            platform breakdown
+          </p>
+          <div className="mt-4 space-y-4">
+            {dashboardPreview.platformSolved.map((entry) => (
+              <PlatformProgress
+                entry={entry}
+                key={entry.platform}
+                totalSolved={totalSolved}
+              />
+            ))}
           </div>
         </div>
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          {nextSections.map((section) => {
-            const Icon = section.icon;
+      </div>
+    </section>
 
-            return (
-              <Link
-                className="glass-panel group rounded-xl p-4 transition hover:border-primary/30 hover:shadow-glow-cyan"
-                href={section.href}
-                key={section.title}
-              >
-                <div className="flex items-start justify-between gap-4">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-md border border-white/10 bg-white/[0.03] text-primary">
-                    <Icon className="h-5 w-5" aria-hidden="true" />
-                  </div>
-                  <span className="rounded-full border border-white/10 px-2 py-1 font-mono text-[10px] uppercase text-muted-foreground">
-                    {section.status}
-                  </span>
-                </div>
-                <h3 className="mt-4 text-lg font-semibold">{section.title}</h3>
-                <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                  {section.body}
-                </p>
-                <span className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-primary">
-                  Open
-                  <ArrowRight
-                    className="h-4 w-4 transition group-hover:translate-x-1"
-                    aria-hidden="true"
-                  />
-                </span>
-              </Link>
-            );
-          })}
+    <section>
+      <div className="mb-3 flex items-end justify-between gap-3">
+        <div>
+          <p className="font-mono text-[11px] uppercase text-tertiary">
+            next up
+          </p>
+          <h2 className="mt-1 text-xl font-semibold">Keep moving</h2>
         </div>
-      </section>
+      </div>
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        {nextSections.map((section) => {
+          const Icon = section.icon;
 
-      <details className="glass-panel rounded-xl p-4">
-        <summary className="cursor-pointer font-mono text-[11px] uppercase text-muted-foreground">
-          Developer API contract
-        </summary>
-        <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
-          <Endpoint label="Profiles" value="GET /profiles" />
-          <Endpoint label="Create" value="POST /profiles" />
-          <Endpoint label="Dashboard" value="GET /dashboard" />
-          <Endpoint label="Sync" value="POST /profiles/:id/sync" />
-        </dl>
-      </details>
-    </div>
-  );
+          return (
+            <Link
+              className="glass-panel group rounded-xl p-4 transition hover:border-primary/30 hover:shadow-glow-cyan"
+              href={section.href}
+              key={section.title}
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex h-10 w-10 items-center justify-center rounded-md border border-white/10 bg-white/[0.03] text-primary">
+                  <Icon className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <span className="rounded-full border border-white/10 px-2 py-1 font-mono text-[10px] uppercase text-muted-foreground">
+                  {section.status}
+                </span>
+              </div>
+              <h3 className="mt-4 text-lg font-semibold">{section.title}</h3>
+              <p className="mt-2 text-sm leading-6 text-muted-foreground">
+                {section.body}
+              </p>
+              <span className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-primary">
+                Open
+                <ArrowRight
+                  className="h-4 w-4 transition group-hover:translate-x-1"
+                  aria-hidden="true"
+                />
+              </span>
+            </Link>
+          );
+        })}
+      </div>
+    </section>
+
+    <details className="glass-panel rounded-xl p-4">
+      <summary className="cursor-pointer font-mono text-[11px] uppercase text-muted-foreground">
+        Developer API contract
+      </summary>
+      <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+        <Endpoint label="Profiles" value="GET /profiles" />
+        <Endpoint label="Create" value="POST /profiles" />
+        <Endpoint label="Dashboard" value="GET /dashboard" />
+        <Endpoint label="Sync" value="POST /profiles/:id/sync" />
+      </dl>
+    </details>
+  </div>
+);
 }
 
 function RatingChart({ data }: { data: RatingPoint[] }) {
