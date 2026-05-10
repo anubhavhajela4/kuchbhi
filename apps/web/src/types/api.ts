@@ -10,15 +10,6 @@ export type ConnectedProfile = {
   lastError?: string | null;
 };
 
-export type CreateConnectedProfileRequest = {
-  platform: Platform;
-  handle: string;
-};
-
-export type UpdateConnectedProfileRequest = {
-  handle?: string;
-};
-
 export type AuthUser = {
   id: string;
   email: string;

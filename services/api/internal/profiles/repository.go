@@ -70,43 +70,6 @@ func (r *Repository) ListConnectedProfilesByUser(ctx context.Context, userID str
 	return result, nil
 }
 
-func (r *Repository) UpsertConnectedProfile(ctx context.Context, userID string, platform string, handle string) (*ConnectedProfile, error) {
-	row := r.pool.QueryRow(ctx, `
-		INSERT INTO connected_profiles (
-			user_id,
-			platform,
-			handle,
-			status,
-			data_confidence
-		)
-		VALUES ($1, $2, $3, 'pending', 'low')
-		ON CONFLICT (user_id, platform)
-		DO UPDATE SET
-			handle = EXCLUDED.handle,
-			status = 'pending',
-			data_confidence = 'low',
-			last_synced_at = NULL,
-			last_error = NULL,
-			updated_at = now()
-		RETURNING
-			id::text,
-			user_id::text,
-			platform::text,
-			handle,
-			status::text,
-			data_confidence::text,
-			last_synced_at,
-			last_error
-	`, userID, platform, handle)
-
-	profile, err := scanConnectedProfile(row)
-	if err != nil {
-		return nil, fmt.Errorf("upsert connected profile: %w", err)
-	}
-
-	return profile, nil
-}
-
 func (r *Repository) CreateLeetCodeProfile(ctx context.Context, userID string, handle string) (*ConnectedProfile, error) {
 	row := r.pool.QueryRow(ctx, `
 		INSERT INTO connected_profiles (
@@ -169,7 +132,31 @@ func (r *Repository) GetLeetCodeProfile(ctx context.Context, userID string) (*Co
 }
 
 func (r *Repository) UpdateLeetCodeProfile(ctx context.Context, userID string, handle string) (*ConnectedProfile, error) {
-	row := r.pool.QueryRow(ctx, `
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("begin leetcode profile update: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	var profileID string
+	if err := tx.QueryRow(ctx, `
+		SELECT id::text
+		FROM connected_profiles
+		WHERE user_id = $1
+			AND platform = 'leetcode'
+	`, userID).Scan(&profileID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrLeetCodeProfileMissing
+		}
+
+		return nil, fmt.Errorf("find leetcode profile for update: %w", err)
+	}
+
+	if err := clearLeetCodeProfileData(ctx, tx, profileID); err != nil {
+		return nil, err
+	}
+
+	row := tx.QueryRow(ctx, `
 		UPDATE connected_profiles
 		SET
 			handle = $2,
@@ -193,11 +180,11 @@ func (r *Repository) UpdateLeetCodeProfile(ctx context.Context, userID string, h
 
 	profile, err := scanConnectedProfile(row)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, ErrLeetCodeProfileMissing
-		}
-
 		return nil, fmt.Errorf("update leetcode profile: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("commit leetcode profile update: %w", err)
 	}
 
 	return profile, nil
@@ -256,6 +243,42 @@ type connectedProfileScanner interface {
 	Scan(dest ...any) error
 }
 
+func clearLeetCodeProfileData(ctx context.Context, tx pgx.Tx, profileID string) error {
+	statements := []struct {
+		name  string
+		query string
+	}{
+		{
+			name:  "platform profile stats",
+			query: "DELETE FROM platform_profile_stats WHERE connected_profile_id = $1",
+		},
+		{
+			name:  "platform activity summaries",
+			query: "DELETE FROM platform_activity_summaries WHERE connected_profile_id = $1",
+		},
+		{
+			name:  "submissions",
+			query: "DELETE FROM submissions WHERE connected_profile_id = $1",
+		},
+		{
+			name:  "rating events",
+			query: "DELETE FROM rating_events WHERE connected_profile_id = $1",
+		},
+		{
+			name:  "raw snapshots",
+			query: "DELETE FROM raw_snapshots WHERE connected_profile_id = $1",
+		},
+	}
+
+	for _, statement := range statements {
+		if _, err := tx.Exec(ctx, statement.query, profileID); err != nil {
+			return fmt.Errorf("clear leetcode %s: %w", statement.name, err)
+		}
+	}
+
+	return nil
+}
+
 func scanConnectedProfile(row connectedProfileScanner) (*ConnectedProfile, error) {
 	var profile ConnectedProfile
 	if err := row.Scan(
@@ -277,20 +300,4 @@ func scanConnectedProfile(row connectedProfileScanner) (*ConnectedProfile, error
 func isUniqueViolation(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
-}
-
-func nullableInt(value *int) any {
-	if value == nil {
-		return nil
-	}
-
-	return *value
-}
-
-func nullIfEmpty(value string) any {
-	if value == "" {
-		return nil
-	}
-
-	return value
 }

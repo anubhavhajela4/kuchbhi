@@ -66,7 +66,8 @@ func main() {
 
 	profileRepository := profiles.NewRepository(dbPool)
 	profileService := profiles.NewService(profileRepository)
-	dashboardService := dashboard.NewService(dbPool, profileService)
+	dashboardRepository := dashboard.NewRepository(dbPool)
+	dashboardService := dashboard.NewService(dashboardRepository, profileService)
 
 	leetcodeClient := leetcode.NewClient(nil)
 	syncRepository := profilesync.NewRepository(dbPool)

@@ -2,7 +2,6 @@ package dashboard
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"math"
 	"sort"
@@ -11,41 +10,22 @@ import (
 
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/platforms/leetcode"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/profiles"
-	profilesync "github.com/anubhavhajela4/kuchbhi/services/api/internal/sync"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type Service struct {
-	pool     *pgxpool.Pool
-	profiles *profiles.Service
+	repository *Repository
+	profiles   *profiles.Service
 }
 
-type leetcodeStats struct {
-	TotalSolved    int
-	EasySolved     int
-	MediumSolved   int
-	HardSolved     int
-	TopicStats     []leetcode.TopicStat
-	ContestRanking *leetcode.ContestRanking
-}
-
-type leetcodeActivity struct {
-	TopicDistribution    []profilesync.TopicDistributionPoint
-	RecentProblemDetails []profilesync.RecentProblemDetail
-	Window7Days          profilesync.ActivityWindow
-	Window30Days         profilesync.ActivityWindow
-}
-
-func NewService(pool *pgxpool.Pool, profileService *profiles.Service) *Service {
+func NewService(repository *Repository, profileService *profiles.Service) *Service {
 	return &Service{
-		pool:     pool,
-		profiles: profileService,
+		repository: repository,
+		profiles:   profileService,
 	}
 }
 
 func (s *Service) Get(ctx context.Context, userID string) (*Response, error) {
-	user, err := s.getUser(ctx, userID)
+	user, err := s.repository.GetUser(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -55,128 +35,17 @@ func (s *Service) Get(ctx context.Context, userID string) (*Response, error) {
 		return nil, fmt.Errorf("list dashboard profiles: %w", err)
 	}
 
-	stats, err := s.getLeetCodeStats(ctx, userID)
+	stats, err := s.repository.GetLeetCodeStats(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
 
-	activity, err := s.getLeetCodeActivity(ctx, userID)
+	activity, err := s.repository.GetLeetCodeActivity(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
 
 	return buildResponse(user, connectedProfiles, stats, activity), nil
-}
-
-func (s *Service) getUser(ctx context.Context, userID string) (User, error) {
-	var user User
-	err := s.pool.QueryRow(ctx, `
-		SELECT id::text, email
-		FROM users
-		WHERE id = $1
-	`, userID).Scan(&user.ID, &user.Email)
-	if err != nil {
-		return user, fmt.Errorf("get dashboard user: %w", err)
-	}
-
-	return user, nil
-}
-
-func (s *Service) getLeetCodeStats(ctx context.Context, userID string) (*leetcodeStats, error) {
-	var topicStatsBytes []byte
-	var contestRankingBytes []byte
-	stats := &leetcodeStats{}
-
-	err := s.pool.QueryRow(ctx, `
-		SELECT
-			total_solved,
-			easy_solved,
-			medium_solved,
-			hard_solved,
-			topic_stats,
-			contest_ranking
-		FROM platform_profile_stats
-		WHERE user_id = $1
-			AND platform = 'leetcode'
-		ORDER BY updated_at DESC
-		LIMIT 1
-	`, userID).Scan(
-		&stats.TotalSolved,
-		&stats.EasySolved,
-		&stats.MediumSolved,
-		&stats.HardSolved,
-		&topicStatsBytes,
-		&contestRankingBytes,
-	)
-	if err != nil {
-		if err == pgx.ErrNoRows {
-			return nil, nil
-		}
-
-		return nil, fmt.Errorf("get leetcode dashboard stats: %w", err)
-	}
-
-	if err := json.Unmarshal(topicStatsBytes, &stats.TopicStats); err != nil {
-		return nil, fmt.Errorf("decode leetcode topic stats: %w", err)
-	}
-
-	if len(contestRankingBytes) > 0 && string(contestRankingBytes) != "null" && string(contestRankingBytes) != "{}" {
-		var ranking leetcode.ContestRanking
-		if err := json.Unmarshal(contestRankingBytes, &ranking); err != nil {
-			return nil, fmt.Errorf("decode leetcode contest ranking: %w", err)
-		}
-		stats.ContestRanking = &ranking
-	}
-
-	return stats, nil
-}
-
-func (s *Service) getLeetCodeActivity(ctx context.Context, userID string) (*leetcodeActivity, error) {
-	var topicDistributionBytes []byte
-	var recentProblemDetailsBytes []byte
-	var window7Bytes []byte
-	var window30Bytes []byte
-	activity := &leetcodeActivity{}
-
-	err := s.pool.QueryRow(ctx, `
-		SELECT
-			topic_distribution,
-			recent_problem_details,
-			window_7_days,
-			window_30_days
-		FROM platform_activity_summaries
-		WHERE user_id = $1
-			AND platform = 'leetcode'
-		ORDER BY generated_at DESC
-		LIMIT 1
-	`, userID).Scan(
-		&topicDistributionBytes,
-		&recentProblemDetailsBytes,
-		&window7Bytes,
-		&window30Bytes,
-	)
-	if err != nil {
-		if err == pgx.ErrNoRows {
-			return nil, nil
-		}
-
-		return nil, fmt.Errorf("get leetcode dashboard activity: %w", err)
-	}
-
-	if err := json.Unmarshal(topicDistributionBytes, &activity.TopicDistribution); err != nil {
-		return nil, fmt.Errorf("decode leetcode topic distribution: %w", err)
-	}
-	if err := json.Unmarshal(recentProblemDetailsBytes, &activity.RecentProblemDetails); err != nil {
-		return nil, fmt.Errorf("decode leetcode recent problems: %w", err)
-	}
-	if err := json.Unmarshal(window7Bytes, &activity.Window7Days); err != nil {
-		return nil, fmt.Errorf("decode leetcode 7 day window: %w", err)
-	}
-	if err := json.Unmarshal(window30Bytes, &activity.Window30Days); err != nil {
-		return nil, fmt.Errorf("decode leetcode 30 day window: %w", err)
-	}
-
-	return activity, nil
 }
 
 func buildResponse(user User, connectedProfiles []profiles.ConnectedProfile, stats *leetcodeStats, activity *leetcodeActivity) *Response {
@@ -274,7 +143,8 @@ func buildWeakTopics(stats *leetcodeStats) []TopicSignal {
 		return []TopicSignal{}
 	}
 
-	topics := sortedTopicStats(stats.TopicStats)
+	topicsByStrength := sortedTopicStats(stats.TopicStats)
+	topics := append([]leetcode.TopicStat(nil), topicsByStrength...)
 	sort.Slice(topics, func(i, j int) bool {
 		return topics[i].Solved < topics[j].Solved
 	})
@@ -286,7 +156,7 @@ func buildWeakTopics(stats *leetcodeStats) []TopicSignal {
 		}
 		result = append(result, TopicSignal{
 			Topic:  topic.Name,
-			Score:  topicScore(topic.Solved, sortedTopicStats(stats.TopicStats)),
+			Score:  topicScore(topic.Solved, topicsByStrength),
 			Reason: fmt.Sprintf("%d solved LeetCode problems in this topic", topic.Solved),
 		})
 		if len(result) == 2 {
