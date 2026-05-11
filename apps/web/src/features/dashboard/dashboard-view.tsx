@@ -139,7 +139,7 @@ export function DashboardView() {
               <div className="md:col-span-3">
                 <EmptyChart
                   label="No topic data yet"
-                  detail="Run LeetCode sync to show topic counts from your public profile."
+                  detail="Run profile sync to show topic counts from your public profile."
                 />
               </div>
             )}
@@ -280,7 +280,7 @@ export function DashboardView() {
               ))
             ) : (
               <p className="text-sm leading-6 text-muted-foreground">
-                Sync a LeetCode profile to load solved counts.
+                Sync a profile to load solved counts.
               </p>
             )}
           </div>
@@ -302,7 +302,7 @@ export function DashboardView() {
               ))
             ) : (
               <p className="text-sm leading-6 text-muted-foreground">
-                Topic counts will appear after LeetCode sync.
+                Topic counts will appear after profile sync.
               </p>
             )}
           </div>
@@ -314,7 +314,7 @@ export function DashboardView() {
       <div className="mb-4 flex items-end justify-between gap-3">
         <div>
           <p className="font-mono text-[11px] uppercase text-tertiary">
-            recent leetcode activity
+            recent synced activity
           </p>
           <h2 className="mt-1 text-xl font-semibold">Latest synced submissions</h2>
         </div>
@@ -346,7 +346,7 @@ export function DashboardView() {
       ) : (
         <EmptyChart
           label="No recent submissions yet"
-          detail="LeetCode only exposes public recent submissions. They will appear here when returned during sync."
+          detail="Recent submissions will appear here when returned during sync."
         />
       )}
     </section>

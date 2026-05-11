@@ -58,8 +58,8 @@ export const emptyDashboard: DashboardResponse = {
   },
   profiles: [],
   metrics: [
-    { label: "Solved", value: "0", detail: "Sync LeetCode to load totals" },
-    { label: "LC rating", value: "Unrated", detail: "Contest rating unavailable" },
+    { label: "Solved", value: "0", detail: "Sync a profile to load totals" },
+    { label: "Rating", value: "Unrated", detail: "Contest rating unavailable" },
     { label: "30-day accepted", value: "0", detail: "Accepted submissions from sync" },
     { label: "Consistency", value: "0", detail: "Active days in the last 7 days" },
   ],
@@ -77,8 +77,8 @@ export const emptyDashboard: DashboardResponse = {
   topicRadar: [],
   coachInsight: {
     greeting: "Welcome",
-    focusTopic: "Connect LeetCode",
-    summary: "Connect and sync your LeetCode profile to populate live dashboard metrics.",
+    focusTopic: "Connect a profile",
+    summary: "Connect and sync a profile to populate live dashboard metrics.",
     action: "AI analysis and personalized recommendations are intentionally left for the upcoming analysis service.",
   },
 };
