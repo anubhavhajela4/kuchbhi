@@ -129,7 +129,7 @@ func (r *Repository) StoreCodeforcesSync(ctx context.Context, profile profiles.C
 			contest_ranking = EXCLUDED.contest_ranking,
 			profile_payload = EXCLUDED.profile_payload,
 			updated_at = now()
-	`, profile.ID, profile.UserID, data.Handle, nullIfEmpty(data.DisplayName), data.Rating, data.MaxRating, solvedStats.TotalSolved, solvedStats.EasySolved, solvedStats.MediumSolved, solvedStats.HardSolved, string(topicStats), string(languageStats), string(contestRanking), string(data.RawPayload)); err != nil {
+	`, profile.ID, profile.UserID, data.Handle, nullIfEmpty(data.DisplayName), nullableInt(data.Rating), nullableInt(data.MaxRating), solvedStats.TotalSolved, solvedStats.EasySolved, solvedStats.MediumSolved, solvedStats.HardSolved, string(topicStats), string(languageStats), string(contestRanking), string(data.RawPayload)); err != nil {
 		return nil, fmt.Errorf("store codeforces profile stats: %w", err)
 	}
 
