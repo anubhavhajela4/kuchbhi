@@ -74,6 +74,8 @@ export type DailyPlan = {
 export type RatingPoint = {
   label: string;
   rating: number;
+  ratedAt: string;
+  contestName: string;
 };
 
 export type ActivityPoint = {
@@ -85,6 +87,11 @@ export type ActivityPoint = {
 export type PlatformSolved = {
   platform: Platform;
   solved: number;
+  easySolved: number;
+  mediumSolved: number;
+  hardSolved: number;
+  currentRating?: number | null;
+  maxRating?: number | null;
 };
 
 export type TopicRadarPoint = {

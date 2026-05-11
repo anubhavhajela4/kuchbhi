@@ -44,8 +44,10 @@ type DailyPlan struct {
 }
 
 type RatingPoint struct {
-	Label  string `json:"label"`
-	Rating int    `json:"rating"`
+	Label       string `json:"label"`
+	Rating      int    `json:"rating"`
+	RatedAt     string `json:"ratedAt"`
+	ContestName string `json:"contestName"`
 }
 
 type ActivityPoint struct {
@@ -55,8 +57,13 @@ type ActivityPoint struct {
 }
 
 type PlatformSolved struct {
-	Platform string `json:"platform"`
-	Solved   int    `json:"solved"`
+	Platform      string `json:"platform"`
+	Solved        int    `json:"solved"`
+	EasySolved    int    `json:"easySolved"`
+	MediumSolved  int    `json:"mediumSolved"`
+	HardSolved    int    `json:"hardSolved"`
+	CurrentRating *int   `json:"currentRating,omitempty"`
+	MaxRating     *int   `json:"maxRating,omitempty"`
 }
 
 type TopicRadarPoint struct {

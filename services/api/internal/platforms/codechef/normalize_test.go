@@ -107,6 +107,28 @@ func TestNormalizeRecentSubmissionsFromHTMLPayload(t *testing.T) {
 	}
 }
 
+func TestNormalizeRecentSubmissionsFromCodeChefCurrentHTML(t *testing.T) {
+	payload := []byte(`{
+		"content": "<table><tr><td title='09:21 PM 29/04/26'><span class='tooltiptext'>09:21 PM 29/04/26</span></td><td title='MINDSTC'><a href='/START236B/problems/MINDSTC' target='_blank'>MINDSTC</a></td><td><span title='accepted'>accepted</span></td><td>C++17</td><td><a href='/viewsolution/98765'>view</a></td></tr></table>"
+	}`)
+
+	submissions, err := normalizeRecentSubmissions(payload)
+	if err != nil {
+		t.Fatalf("normalizeRecentSubmissions returned error: %v", err)
+	}
+
+	if len(submissions) != 1 {
+		t.Fatalf("submissions length = %d, want 1", len(submissions))
+	}
+	submission := submissions[0]
+	if submission.ID != "98765" || submission.ProblemCode != "MINDSTC" || submission.Verdict != "AC" {
+		t.Fatalf("unexpected submission: %#v", submission)
+	}
+	if submission.SubmittedAtUnix == 0 {
+		t.Fatalf("expected parsed current CodeChef timestamp")
+	}
+}
+
 func TestNormalizeProfilePageNotFound(t *testing.T) {
 	_, err := normalizeProfilePage("missing", []byte(`<html><body>User not found</body></html>`))
 	if err != ErrProfileNotFound {

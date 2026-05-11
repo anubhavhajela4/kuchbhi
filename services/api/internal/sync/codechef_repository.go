@@ -29,7 +29,7 @@ func (r *Repository) StoreCodeChefSync(ctx context.Context, profile profiles.Con
 	summary := buildCodeChefActivitySummary(data, time.Now().UTC())
 	topicStats := buildCodeChefTopicStats(data.SolvedProblems)
 	languageStats := buildCodeChefLanguageStats(data.RecentSubmissions)
-	difficultyStats := buildCodeChefDifficultyStats(data.SolvedProblems)
+	difficultyStats := buildCodeChefDifficultyStats(data)
 
 	topicStatsPayload, err := json.Marshal(topicStats)
 	if err != nil {
@@ -245,10 +245,42 @@ type codechefDifficultyStats struct {
 	Unknown int
 }
 
-func buildCodeChefDifficultyStats(problems []codechef.Problem) codechefDifficultyStats {
+func buildCodeChefDifficultyStats(profile *codechef.Profile) codechefDifficultyStats {
 	var stats codechefDifficultyStats
-	for _, problem := range problems {
+	seen := make(map[string]struct{})
+	for _, problem := range profile.SolvedProblems {
+		code := strings.ToUpper(strings.TrimSpace(problem.Code))
+		if code != "" {
+			seen[code] = struct{}{}
+		}
 		switch codechefDifficultyLabel(problem.Rating) {
+		case "Easy":
+			stats.Easy++
+		case "Medium":
+			stats.Medium++
+		case "Hard":
+			stats.Hard++
+		default:
+			stats.Unknown++
+		}
+	}
+	for _, submission := range profile.RecentSubmissions {
+		if !codechefAccepted(submission.Verdict) {
+			continue
+		}
+		code := strings.ToUpper(strings.TrimSpace(submission.ProblemCode))
+		if code == "" {
+			code = strings.ToUpper(strings.TrimSpace(submission.ProblemName))
+		}
+		if code == "" {
+			continue
+		}
+		if _, ok := seen[code]; ok {
+			continue
+		}
+		seen[code] = struct{}{}
+
+		switch codechefDifficultyLabel(submission.ProblemRating) {
 		case "Easy":
 			stats.Easy++
 		case "Medium":
@@ -545,7 +577,7 @@ func buildCodeChefActivitySummary(profile *codechef.Profile, now time.Time) Acti
 		notes = append(notes, profile.Warnings...)
 	}
 
-	difficultyStats := buildCodeChefDifficultyStats(profile.SolvedProblems)
+	difficultyStats := buildCodeChefDifficultyStats(profile)
 	unknownDifficulty := profile.TotalSolved - difficultyStats.Easy - difficultyStats.Medium - difficultyStats.Hard
 	if unknownDifficulty < difficultyStats.Unknown {
 		unknownDifficulty = difficultyStats.Unknown

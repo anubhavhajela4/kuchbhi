@@ -41,6 +41,11 @@ func (s *Service) Get(ctx context.Context, userID string) (*Response, error) {
 		return nil, err
 	}
 
+	overallActiveDays, err := s.repository.CountOverallActiveDays(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
 	activePlatforms := activePlatformOrder(platformSolved)
 	statsByPlatform := make([]*platformStats, 0, len(activePlatforms))
 	activities := make([]*platformActivity, 0, len(activePlatforms))
@@ -70,14 +75,14 @@ func (s *Service) Get(ctx context.Context, userID string) (*Response, error) {
 		ratingHistoryByPlatform[platform] = buildRatingHistory(ratingEvents)
 	}
 
-	return buildResponse(user, connectedProfiles, combinePlatformStats(statsByPlatform), activities, ratingHistoryByPlatform, platformSolved), nil
+	return buildResponse(user, connectedProfiles, combinePlatformStats(statsByPlatform), activities, ratingHistoryByPlatform, platformSolved, overallActiveDays), nil
 }
 
-func buildResponse(user User, connectedProfiles []profiles.ConnectedProfile, stats *platformStats, activities []*platformActivity, ratingHistoryByPlatform map[string][]RatingPoint, platformSolved []PlatformSolved) *Response {
+func buildResponse(user User, connectedProfiles []profiles.ConnectedProfile, stats *platformStats, activities []*platformActivity, ratingHistoryByPlatform map[string][]RatingPoint, platformSolved []PlatformSolved, overallActiveDays int) *Response {
 	return &Response{
 		User:                    user,
 		Profiles:                connectedProfiles,
-		Metrics:                 buildMetrics(stats, activities),
+		Metrics:                 buildMetrics(stats, activities, overallActiveDays),
 		RecentActivity:          buildRecentActivity(activities),
 		StrongTopics:            buildStrongTopics(stats),
 		WeakTopics:              buildWeakTopics(stats),
@@ -91,7 +96,7 @@ func buildResponse(user User, connectedProfiles []profiles.ConnectedProfile, sta
 	}
 }
 
-func buildMetrics(stats *platformStats, activities []*platformActivity) []Metric {
+func buildMetrics(stats *platformStats, activities []*platformActivity, overallActiveDays int) []Metric {
 	totalSolved := 0
 	easySolved := 0
 	mediumSolved := 0
@@ -109,7 +114,7 @@ func buildMetrics(stats *platformStats, activities []*platformActivity) []Metric
 
 	return []Metric{
 		{Label: "Solved", Value: fmt.Sprintf("%d", totalSolved), Detail: solvedDetail(totalSolved, easySolved, mediumSolved, hardSolved)},
-		{Label: "Active days", Value: fmt.Sprintf("%d", window30Days.ActiveDays), Detail: "Unique practice days across all platforms in 30 days"},
+		{Label: "Active days", Value: fmt.Sprintf("%d", overallActiveDays), Detail: "Unique practice days across all synced history"},
 		{Label: "30-day accepted", Value: fmt.Sprintf("%d", window30Days.AcceptedSubmissions), Detail: "Accepted submissions across all active profiles"},
 		{Label: "Consistency", Value: fmt.Sprintf("%d/7", window7Days.ActiveDays), Detail: "Active days across all platforms in the last 7 days"},
 	}
@@ -202,8 +207,10 @@ func buildRatingHistory(events []ratingEvent) []RatingPoint {
 		history := make([]RatingPoint, 0, len(events))
 		for _, event := range events {
 			history = append(history, RatingPoint{
-				Label:  event.RatedAt.Format("Jan 2006"),
-				Rating: event.NewRating,
+				Label:       event.RatedAt.Format("02 Jan 2006"),
+				Rating:      event.NewRating,
+				RatedAt:     event.RatedAt.UTC().Format(time.RFC3339),
+				ContestName: event.ContestName,
 			})
 		}
 

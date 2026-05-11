@@ -77,8 +77,9 @@ func (c *Client) FetchProfile(ctx context.Context, handle string) (*Profile, err
 	}
 
 	rawPayload, err := json.Marshal(map[string]any{
-		"profilePage":    string(profilePayload),
-		"problemRatings": collectProblemRatings(profile),
+		"profilePage":     string(profilePayload),
+		"activityHeatmap": profile.ActivityHeatmap,
+		"problemRatings":  collectProblemRatings(profile),
 		"recentUser": func() any {
 			if recentPayload == nil {
 				return nil

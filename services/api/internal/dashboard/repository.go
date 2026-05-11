@@ -212,7 +212,22 @@ func (r *Repository) ListPlatformSolved(ctx context.Context, userID string) ([]P
 	rows, err := r.pool.Query(ctx, `
 		SELECT
 			profiles.platform::text,
-			COALESCE(stats.total_solved, 0)
+			COALESCE(stats.total_solved, 0),
+			COALESCE(stats.easy_solved, 0),
+			COALESCE(stats.medium_solved, 0),
+			COALESCE(stats.hard_solved, 0),
+			(
+				SELECT events.new_rating
+				FROM rating_events events
+				WHERE events.connected_profile_id = profiles.id
+				ORDER BY events.rated_at DESC
+				LIMIT 1
+			),
+			(
+				SELECT max(events.new_rating)
+				FROM rating_events events
+				WHERE events.connected_profile_id = profiles.id
+			)
 		FROM connected_profiles profiles
 		LEFT JOIN platform_profile_stats stats
 			ON stats.connected_profile_id = profiles.id
@@ -228,7 +243,15 @@ func (r *Repository) ListPlatformSolved(ctx context.Context, userID string) ([]P
 	result := []PlatformSolved{}
 	for rows.Next() {
 		var item PlatformSolved
-		if err := rows.Scan(&item.Platform, &item.Solved); err != nil {
+		if err := rows.Scan(
+			&item.Platform,
+			&item.Solved,
+			&item.EasySolved,
+			&item.MediumSolved,
+			&item.HardSolved,
+			&item.CurrentRating,
+			&item.MaxRating,
+		); err != nil {
 			return nil, fmt.Errorf("scan platform solved: %w", err)
 		}
 		result = append(result, item)
@@ -239,4 +262,49 @@ func (r *Repository) ListPlatformSolved(ctx context.Context, userID string) ([]P
 	}
 
 	return result, nil
+}
+
+func (r *Repository) CountOverallActiveDays(ctx context.Context, userID string) (int, error) {
+	var count int
+	if err := r.pool.QueryRow(ctx, `
+		WITH active_dates AS (
+			SELECT (submitted_at AT TIME ZONE 'UTC')::date AS active_date
+			FROM submissions
+			WHERE user_id = $1
+			UNION
+			SELECT (day.value->>'date')::date AS active_date
+			FROM platform_activity_summaries summaries
+			CROSS JOIN LATERAL jsonb_array_elements(
+				COALESCE(summaries.window_30_days->'dailyActivity', '[]'::jsonb)
+			) AS day(value)
+			WHERE summaries.user_id = $1
+				AND day.value->>'date' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+				AND CASE
+					WHEN day.value->>'submitted' ~ '^[0-9]+$' THEN (day.value->>'submitted')::int
+					ELSE 0
+				END > 0
+			UNION
+			SELECT (day.value->>'date')::date AS active_date
+			FROM platform_profile_stats stats
+			CROSS JOIN LATERAL jsonb_array_elements(
+				CASE
+					WHEN jsonb_typeof(stats.profile_payload->'activityHeatmap') = 'array'
+					THEN stats.profile_payload->'activityHeatmap'
+					ELSE '[]'::jsonb
+				END
+			) AS day(value)
+			WHERE stats.user_id = $1
+				AND day.value->>'date' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+				AND CASE
+					WHEN day.value->>'count' ~ '^[0-9]+$' THEN (day.value->>'count')::int
+					ELSE 0
+				END > 0
+		)
+		SELECT count(DISTINCT active_date)::int
+		FROM active_dates
+	`, userID).Scan(&count); err != nil {
+		return 0, fmt.Errorf("count overall active days: %w", err)
+	}
+
+	return count, nil
 }

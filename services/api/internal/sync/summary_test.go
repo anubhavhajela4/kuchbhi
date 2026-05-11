@@ -113,6 +113,48 @@ func TestBuildCodeChefActivitySummary(t *testing.T) {
 	}
 }
 
+func TestBuildCodeChefActivitySummaryUsesRecentAcceptedDifficultyFallback(t *testing.T) {
+	now := time.Date(2026, 5, 9, 10, 0, 0, 0, time.UTC)
+	profile := &codechef.Profile{
+		TotalSolved: 4,
+		RecentSubmissions: []codechef.RecentSubmission{
+			{
+				ID:              "1",
+				ProblemCode:     "FLOW001",
+				ProblemName:     "Add Two Numbers",
+				ProblemRating:   intPtr(242),
+				Verdict:         "AC",
+				SubmittedAtUnix: now.AddDate(0, 0, -1).Unix(),
+			},
+			{
+				ID:              "2",
+				ProblemCode:     "HARDCC",
+				ProblemName:     "Hard Chef",
+				ProblemRating:   intPtr(2100),
+				Verdict:         "accepted",
+				SubmittedAtUnix: now.AddDate(0, 0, -2).Unix(),
+			},
+			{
+				ID:              "3",
+				ProblemCode:     "WAONLY",
+				ProblemName:     "Wrong Only",
+				ProblemRating:   intPtr(1200),
+				Verdict:         "WA",
+				SubmittedAtUnix: now.AddDate(0, 0, -3).Unix(),
+			},
+		},
+	}
+
+	summary := buildCodeChefActivitySummary(profile, now)
+
+	if summary.DifficultyDistribution["Easy"] != 1 || summary.DifficultyDistribution["Hard"] != 1 || summary.DifficultyDistribution["Medium"] != 0 {
+		t.Fatalf("unexpected fallback difficulty distribution: %#v", summary.DifficultyDistribution)
+	}
+	if summary.DifficultyDistribution["Unknown"] != 2 {
+		t.Fatalf("unexpected unknown fallback count: %#v", summary.DifficultyDistribution)
+	}
+}
+
 func intPtr(value int) *int {
 	return &value
 }
