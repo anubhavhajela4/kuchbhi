@@ -41,3 +41,25 @@ func (s *Service) UpdateLeetCodeProfile(ctx context.Context, userID string, hand
 func (s *Service) DeleteLeetCodeProfile(ctx context.Context, userID string) error {
 	return s.repository.DeleteLeetCodeProfile(ctx, userID)
 }
+
+func (s *Service) CreateCodeforcesProfile(ctx context.Context, userID string, handle string) (*ConnectedProfile, error) {
+	handle = strings.TrimSpace(handle)
+	if handle == "" {
+		return nil, fmt.Errorf("codeforces handle is required")
+	}
+
+	return s.repository.CreateCodeforcesProfile(ctx, userID, handle)
+}
+
+func (s *Service) UpdateCodeforcesProfile(ctx context.Context, userID string, handle string) (*ConnectedProfile, error) {
+	handle = strings.TrimSpace(handle)
+	if handle == "" {
+		return nil, fmt.Errorf("codeforces handle is required")
+	}
+
+	return s.repository.UpdateCodeforcesProfile(ctx, userID, handle)
+}
+
+func (s *Service) DeleteCodeforcesProfile(ctx context.Context, userID string) error {
+	return s.repository.DeleteCodeforcesProfile(ctx, userID)
+}

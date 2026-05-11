@@ -17,6 +17,20 @@ type LeetCodeSyncResult struct {
 	Window30Days            ActivityWindow            `json:"window30Days"`
 }
 
+type CodeforcesSyncResult struct {
+	Profile             profiles.ConnectedProfile `json:"profile"`
+	TotalSolved         int                       `json:"totalSolved"`
+	EasySolved          int                       `json:"easySolved"`
+	MediumSolved        int                       `json:"mediumSolved"`
+	HardSolved          int                       `json:"hardSolved"`
+	TagCount            int                       `json:"tagCount"`
+	SubmissionsStored   int                       `json:"submissionsStored"`
+	RatingEventsStored  int                       `json:"ratingEventsStored"`
+	SolvedProblemsCount int                       `json:"solvedProblemsCount"`
+	Window7Days         ActivityWindow            `json:"window7Days"`
+	Window30Days        ActivityWindow            `json:"window30Days"`
+}
+
 type ActivitySummary struct {
 	TopicDistribution      []TopicDistributionPoint `json:"topicDistribution"`
 	DifficultyDistribution map[string]int           `json:"difficultyDistribution"`

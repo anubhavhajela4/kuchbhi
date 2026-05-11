@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/analysis"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/admin"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/auth"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/config"
@@ -23,6 +24,7 @@ import (
 type Dependencies struct {
 	Admin           *admin.Service
 	AdminToken      string
+	Analysis        *analysis.Service
 	Logger          *slog.Logger
 	Config          config.Config
 	AuthMiddleware  *auth.Middleware
@@ -49,7 +51,7 @@ func NewRouter(deps Dependencies) http.Handler {
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
 	r.Use(middleware.Recoverer)
-	r.Use(middleware.Timeout(30 * time.Second))
+	r.Use(middleware.Timeout(120 * time.Second))
 
 	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
 		respondJSON(w, http.StatusOK, map[string]string{
@@ -71,10 +73,17 @@ func NewRouter(deps Dependencies) http.Handler {
 		r.Get("/me", handleCurrentUser(deps))
 		r.Get("/dashboard", handleDashboard(deps))
 		r.Get("/profiles", handleListProfiles(deps))
+		r.Post("/profiles/codeforces", handleCreateCodeforcesProfile(deps))
+		r.Patch("/profiles/codeforces", handleUpdateCodeforcesProfile(deps))
+		r.Delete("/profiles/codeforces", handleDeleteCodeforcesProfile(deps))
+		r.Post("/profiles/codeforces/sync", handleSyncCodeforcesProfile(deps))
 		r.Post("/profiles/leetcode", handleCreateLeetCodeProfile(deps))
 		r.Patch("/profiles/leetcode", handleUpdateLeetCodeProfile(deps))
 		r.Delete("/profiles/leetcode", handleDeleteLeetCodeProfile(deps))
 		r.Post("/profiles/leetcode/sync", handleSyncLeetCodeProfile(deps))
+		r.Get("/analysis/codeforces/tags", handleCodeforcesTags(deps))
+		r.Get("/analysis/codeforces/solved-problems", handleCodeforcesSolvedProblems(deps))
+		r.Get("/analysis/codeforces/summary", handleCodeforcesSummary(deps))
 	})
 
 	r.Get("/admin", handleAdminPage())

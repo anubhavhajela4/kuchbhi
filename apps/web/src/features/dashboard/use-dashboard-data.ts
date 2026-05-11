@@ -4,13 +4,15 @@ import { emptyDashboard, platformLabels } from "@/features/dashboard/constants";
 import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
 import type { ConnectedProfile, DashboardResponse, Platform } from "@/types/api";
 
+const syncEnabledPlatforms: Platform[] = ["leetcode", "codeforces"];
+
 export function useDashboardData() {
   const [dashboard, setDashboard] = useState<DashboardResponse>(emptyDashboard);
   const [profiles, setProfiles] = useState<ConnectedProfile[]>([]);
   const [loading, setLoading] = useState(true);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [submittingProfile, setSubmittingProfile] = useState(false);
-  const [syncingLeetCode, setSyncingLeetCode] = useState(false);
+  const [syncingProfile, setSyncingProfile] = useState<Platform | null>(null);
 
   const loadDashboard = useCallback(async () => {
     const response = await apiGet<DashboardResponse>("/dashboard");
@@ -39,28 +41,37 @@ export function useDashboardData() {
     loadData();
   }, [loadDashboard]);
 
+  function isSyncEnabledPlatform(platform: Platform): boolean {
+    return syncEnabledPlatforms.includes(platform);
+  }
+
+  function profilePath(platform: Platform): string {
+    return `/profiles/${platform}`;
+  }
+
   async function saveProfile(platform: Platform, handle: string) {
     const trimmedHandle = handle.trim();
     if (!trimmedHandle) return false;
 
-    if (platform !== "leetcode") {
-      setSyncMessage(`${platformLabels[platform]} integration is not wired yet. Use LeetCode for this flow.`);
+    if (!isSyncEnabledPlatform(platform)) {
+      setSyncMessage(`${platformLabels[platform]} integration is not wired yet.`);
       return false;
     }
 
     try {
       setSubmittingProfile(true);
-      const hasLeetCodeProfile = profiles.some((profile) => profile.platform === "leetcode");
-      const saved = hasLeetCodeProfile
-        ? await apiPatch<ConnectedProfile, { handle: string }>("/profiles/leetcode", {
+      const hasProfile = profiles.some((profile) => profile.platform === platform);
+      const path = profilePath(platform);
+      const saved = hasProfile
+        ? await apiPatch<ConnectedProfile, { handle: string }>(path, {
             handle: trimmedHandle,
           })
-        : await apiPost<ConnectedProfile, { handle: string }>("/profiles/leetcode", {
+        : await apiPost<ConnectedProfile, { handle: string }>(path, {
             handle: trimmedHandle,
           });
-      setProfiles((prev) => [saved, ...prev.filter((profile) => profile.platform !== "leetcode")]);
+      setProfiles((prev) => [saved, ...prev.filter((profile) => profile.platform !== platform)]);
       setSyncMessage(
-        `LeetCode handle ${trimmedHandle} ${hasLeetCodeProfile ? "updated" : "connected"}. Run sync to fetch profile data.`,
+        `${platformLabels[platform]} handle ${trimmedHandle} ${hasProfile ? "updated" : "connected"}. Run sync to fetch profile data.`,
       );
       await loadDashboard();
       return true;
@@ -73,37 +84,42 @@ export function useDashboardData() {
     }
   }
 
-  async function syncLeetCode() {
-    const leetcodeProfile = profiles.find((profile) => profile.platform === "leetcode");
-    if (!leetcodeProfile) {
-      setSyncMessage("Connect a LeetCode handle before running sync.");
+  async function syncProfile(platform: Platform) {
+    if (!isSyncEnabledPlatform(platform)) {
+      setSyncMessage(`${platformLabels[platform]} integration is not wired yet.`);
+      return;
+    }
+
+    const connectedProfile = profiles.find((profile) => profile.platform === platform);
+    if (!connectedProfile) {
+      setSyncMessage(`Connect a ${platformLabels[platform]} handle before running sync.`);
       return;
     }
 
     try {
-      setSyncingLeetCode(true);
-      setSyncMessage("Syncing LeetCode profile...");
-      await apiPost("/profiles/leetcode/sync", {});
-      setSyncMessage("LeetCode sync completed. Profile data has been stored.");
+      setSyncingProfile(platform);
+      setSyncMessage(`Syncing ${platformLabels[platform]} profile...`);
+      await apiPost(`${profilePath(platform)}/sync`, {});
+      setSyncMessage(`${platformLabels[platform]} sync completed. Profile data has been stored.`);
       await loadDashboard();
     } catch (err) {
       const error = err as Error;
       setSyncMessage(`Sync failed: ${error.message}`);
     } finally {
-      setSyncingLeetCode(false);
+      setSyncingProfile(null);
     }
   }
 
   async function removeProfile(profile: ConnectedProfile) {
-    if (profile.platform !== "leetcode") {
-      setProfiles((prev) => prev.filter((item) => item.id !== profile.id));
+    if (!isSyncEnabledPlatform(profile.platform)) {
+      setSyncMessage(`${platformLabels[profile.platform]} integration is not wired yet.`);
       return;
     }
 
     try {
-      await apiDelete<void>("/profiles/leetcode");
+      await apiDelete<void>(profilePath(profile.platform));
       setProfiles((prev) => prev.filter((item) => item.id !== profile.id));
-      setSyncMessage("LeetCode profile removed.");
+      setSyncMessage(`${platformLabels[profile.platform]} profile removed.`);
       await loadDashboard();
     } catch (err) {
       const error = err as Error;
@@ -119,8 +135,8 @@ export function useDashboardData() {
     saveProfile,
     setSyncMessage,
     submittingProfile,
-    syncLeetCode,
-    syncingLeetCode,
+    syncProfile,
+    syncingProfile,
     syncMessage,
   };
 }

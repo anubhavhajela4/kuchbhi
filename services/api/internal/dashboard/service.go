@@ -35,58 +35,79 @@ func (s *Service) Get(ctx context.Context, userID string) (*Response, error) {
 		return nil, fmt.Errorf("list dashboard profiles: %w", err)
 	}
 
-	stats, err := s.repository.GetLeetCodeStats(ctx, userID)
+	platformSolved, err := s.repository.ListPlatformSolved(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
 
-	activity, err := s.repository.GetLeetCodeActivity(ctx, userID)
+	primaryPlatform, err := s.repository.GetPrimaryPlatform(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
 
-	ratingEvents, err := s.repository.ListLeetCodeRatingEvents(ctx, userID)
+	if primaryPlatform == "" {
+		return buildResponse(user, connectedProfiles, nil, nil, nil, platformSolved), nil
+	}
+
+	stats, err := s.repository.GetPlatformStats(ctx, userID, primaryPlatform)
 	if err != nil {
 		return nil, err
 	}
 
-	return buildResponse(user, connectedProfiles, stats, activity, ratingEvents), nil
+	activity, err := s.repository.GetPlatformActivity(ctx, userID, primaryPlatform)
+	if err != nil {
+		return nil, err
+	}
+
+	ratingEvents, err := s.repository.ListPlatformRatingEvents(ctx, userID, primaryPlatform)
+	if err != nil {
+		return nil, err
+	}
+
+	return buildResponse(user, connectedProfiles, stats, activity, ratingEvents, platformSolved), nil
 }
 
-func buildResponse(user User, connectedProfiles []profiles.ConnectedProfile, stats *leetcodeStats, activity *leetcodeActivity, ratingEvents []ratingEvent) *Response {
+func buildResponse(user User, connectedProfiles []profiles.ConnectedProfile, stats *platformStats, activity *platformActivity, ratingEvents []ratingEvent, platformSolved []PlatformSolved) *Response {
 	return &Response{
 		User:           user,
 		Profiles:       connectedProfiles,
-		Metrics:        buildMetrics(stats, activity),
+		Metrics:        buildMetrics(stats, activity, ratingEvents),
 		RecentActivity: buildRecentActivity(activity),
 		StrongTopics:   buildStrongTopics(stats),
 		WeakTopics:     buildWeakTopics(stats),
 		TodayPlan:      placeholderPlan(),
-		RatingHistory:  buildRatingHistory(stats, ratingEvents),
+		RatingHistory:  buildRatingHistory(ratingEvents),
 		ActivityTrend:  buildActivityTrend(activity),
-		PlatformSolved: buildPlatformSolved(stats),
+		PlatformSolved: platformSolved,
 		TopicRadar:     buildTopicRadar(stats),
 		CoachInsight:   buildCoachInsight(user, stats, activity),
 	}
 }
 
-func buildMetrics(stats *leetcodeStats, activity *leetcodeActivity) []Metric {
+func buildMetrics(stats *platformStats, activity *platformActivity, ratingEvents []ratingEvent) []Metric {
 	totalSolved := 0
 	easySolved := 0
 	mediumSolved := 0
 	hardSolved := 0
 	rating := "Unrated"
-	ratingDetail := "LeetCode contest rating unavailable"
+	ratingLabel := "Rating"
+	ratingDetail := "Contest rating unavailable"
+
+	if stats != nil {
+		ratingLabel = platformMetricLabel(stats.Platform)
+	}
 
 	if stats != nil {
 		totalSolved = stats.TotalSolved
 		easySolved = stats.EasySolved
 		mediumSolved = stats.MediumSolved
 		hardSolved = stats.HardSolved
-		if stats.ContestRanking != nil && stats.ContestRanking.Rating > 0 {
-			rating = fmt.Sprintf("%d", int(math.Round(stats.ContestRanking.Rating)))
-			ratingDetail = fmt.Sprintf("%d contests attended", stats.ContestRanking.AttendedContests)
-		}
+	}
+
+	if len(ratingEvents) > 0 {
+		latest := ratingEvents[len(ratingEvents)-1]
+		rating = fmt.Sprintf("%d", latest.NewRating)
+		ratingDetail = fmt.Sprintf("Last update: %s", latest.RatedAt.Format("02 Jan 2006"))
 	}
 
 	activeDays := 0
@@ -98,13 +119,13 @@ func buildMetrics(stats *leetcodeStats, activity *leetcodeActivity) []Metric {
 
 	return []Metric{
 		{Label: "Solved", Value: fmt.Sprintf("%d", totalSolved), Detail: fmt.Sprintf("%d easy / %d medium / %d hard", easySolved, mediumSolved, hardSolved)},
-		{Label: "LC rating", Value: rating, Detail: ratingDetail},
+		{Label: ratingLabel, Value: rating, Detail: ratingDetail},
 		{Label: "30-day accepted", Value: fmt.Sprintf("%d", accepted30), Detail: "Accepted submissions from recent sync"},
 		{Label: "Consistency", Value: fmt.Sprintf("%d", activeDays), Detail: "Active days in the last 7 days"},
 	}
 }
 
-func buildRecentActivity(activity *leetcodeActivity) []RecentActivity {
+func buildRecentActivity(activity *platformActivity) []RecentActivity {
 	if activity == nil {
 		return []RecentActivity{}
 	}
@@ -112,8 +133,8 @@ func buildRecentActivity(activity *leetcodeActivity) []RecentActivity {
 	result := make([]RecentActivity, 0, len(activity.RecentProblemDetails))
 	for index, problem := range activity.RecentProblemDetails {
 		result = append(result, RecentActivity{
-			ID:          fmt.Sprintf("leetcode-recent-%d", index),
-			Platform:    "leetcode",
+			ID:          fmt.Sprintf("%s-recent-%d", activity.Platform, index),
+			Platform:    activity.Platform,
 			Title:       problem.Title,
 			Verdict:     normalizeVerdict(problem.StatusDisplay),
 			SubmittedAt: problem.SubmittedAt,
@@ -124,7 +145,7 @@ func buildRecentActivity(activity *leetcodeActivity) []RecentActivity {
 	return result
 }
 
-func buildStrongTopics(stats *leetcodeStats) []TopicSignal {
+func buildStrongTopics(stats *platformStats) []TopicSignal {
 	if stats == nil {
 		return []TopicSignal{}
 	}
@@ -136,14 +157,14 @@ func buildStrongTopics(stats *leetcodeStats) []TopicSignal {
 		result = append(result, TopicSignal{
 			Topic:  topic.Name,
 			Score:  topicScore(topic.Solved, topics),
-			Reason: fmt.Sprintf("%d solved LeetCode problems in this topic", topic.Solved),
+			Reason: fmt.Sprintf("%d solved %s problems in this topic", topic.Solved, platformDisplayName(stats.Platform)),
 		})
 	}
 
 	return result
 }
 
-func buildWeakTopics(stats *leetcodeStats) []TopicSignal {
+func buildWeakTopics(stats *platformStats) []TopicSignal {
 	if stats == nil {
 		return []TopicSignal{}
 	}
@@ -162,7 +183,7 @@ func buildWeakTopics(stats *leetcodeStats) []TopicSignal {
 		result = append(result, TopicSignal{
 			Topic:  topic.Name,
 			Score:  topicScore(topic.Solved, topicsByStrength),
-			Reason: fmt.Sprintf("%d solved LeetCode problems in this topic", topic.Solved),
+			Reason: fmt.Sprintf("%d solved %s problems in this topic", topic.Solved, platformDisplayName(stats.Platform)),
 		})
 		if len(result) == 2 {
 			break
@@ -180,7 +201,7 @@ func placeholderPlan() DailyPlan {
 	}
 }
 
-func buildRatingHistory(stats *leetcodeStats, events []ratingEvent) []RatingPoint {
+func buildRatingHistory(events []ratingEvent) []RatingPoint {
 	if len(events) > 0 {
 		history := make([]RatingPoint, 0, len(events))
 		for _, event := range events {
@@ -193,16 +214,10 @@ func buildRatingHistory(stats *leetcodeStats, events []ratingEvent) []RatingPoin
 		return history
 	}
 
-	if stats != nil && stats.ContestRanking != nil && stats.ContestRanking.Rating > 0 {
-		return []RatingPoint{
-			{Label: "Now", Rating: int(math.Round(stats.ContestRanking.Rating))},
-		}
-	}
-
 	return []RatingPoint{}
 }
 
-func buildActivityTrend(activity *leetcodeActivity) []ActivityPoint {
+func buildActivityTrend(activity *platformActivity) []ActivityPoint {
 	if activity == nil {
 		return []ActivityPoint{}
 	}
@@ -224,16 +239,7 @@ func buildActivityTrend(activity *leetcodeActivity) []ActivityPoint {
 	return result
 }
 
-func buildPlatformSolved(stats *leetcodeStats) []PlatformSolved {
-	solved := 0
-	if stats != nil {
-		solved = stats.TotalSolved
-	}
-
-	return []PlatformSolved{{Platform: "leetcode", Solved: solved}}
-}
-
-func buildTopicRadar(stats *leetcodeStats) []TopicRadarPoint {
+func buildTopicRadar(stats *platformStats) []TopicRadarPoint {
 	if stats == nil {
 		return []TopicRadarPoint{}
 	}
@@ -251,15 +257,15 @@ func buildTopicRadar(stats *leetcodeStats) []TopicRadarPoint {
 	return result
 }
 
-func buildCoachInsight(user User, stats *leetcodeStats, activity *leetcodeActivity) CoachInsight {
+func buildCoachInsight(user User, stats *platformStats, activity *platformActivity) CoachInsight {
 	name := strings.Split(user.Email, "@")[0]
-	focus := "Connect LeetCode"
-	summary := "Connect and sync your LeetCode profile to populate live dashboard metrics."
+	focus := "Connect a profile"
+	summary := "Connect and sync a profile to populate live dashboard metrics."
 	action := "AI analysis and personalized recommendations are intentionally left for the upcoming analysis service."
 
 	if stats != nil {
-		focus = "Synced LeetCode data"
-		summary = fmt.Sprintf("Your dashboard is using live LeetCode sync data with %d solved problems.", stats.TotalSolved)
+		focus = fmt.Sprintf("Synced %s data", platformDisplayName(stats.Platform))
+		summary = fmt.Sprintf("Your dashboard is using live %s sync data with %d solved problems.", platformDisplayName(stats.Platform), stats.TotalSolved)
 	}
 	if activity != nil && activity.Window7Days.Submissions > 0 {
 		action = fmt.Sprintf("%d submissions and %d accepted submissions were found in the last 7 days.", activity.Window7Days.Submissions, activity.Window7Days.AcceptedSubmissions)
@@ -302,11 +308,17 @@ func topicScore(solved int, topics []leetcode.TopicStat) int {
 
 func normalizeVerdict(status string) string {
 	switch strings.ToLower(status) {
+	case "ok":
+		return "accepted"
 	case "accepted":
 		return "accepted"
 	case "time limit exceeded":
 		return "time_limit"
+	case "time_limit_exceeded":
+		return "time_limit"
 	case "runtime error":
+		return "runtime_error"
+	case "runtime_error":
 		return "runtime_error"
 	default:
 		return "wrong_answer"
@@ -319,4 +331,29 @@ func valueOrFallback(value string, fallback string) string {
 	}
 
 	return value
+}
+
+func platformDisplayName(platform string) string {
+	switch strings.ToLower(platform) {
+	case "codeforces":
+		return "Codeforces"
+	case "leetcode":
+		return "LeetCode"
+	default:
+		if platform == "" {
+			return "platform"
+		}
+		return strings.Title(platform)
+	}
+}
+
+func platformMetricLabel(platform string) string {
+	switch strings.ToLower(platform) {
+	case "codeforces":
+		return "CF rating"
+	case "leetcode":
+		return "LC rating"
+	default:
+		return "Rating"
+	}
 }
