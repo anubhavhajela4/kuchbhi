@@ -27,6 +27,7 @@ import type {
   Platform,
   PlatformSolved,
   RatingPoint,
+  TopicRadarPoint,
 } from "@/types/api";
 import { useEffect, useState } from "react";
 
@@ -261,21 +262,8 @@ export function DashboardView() {
           <p className="font-mono text-[11px] uppercase text-tertiary">
             topic coverage
           </p>
-          <div className="mt-4 space-y-3">
-            {dashboard.topicRadar.length ? (
-              dashboard.topicRadar.map((topic) => (
-                <TopicBar
-                  key={topic.topic}
-                  label={topic.topic}
-                  score={topic.score}
-                  tone="strong"
-                />
-              ))
-            ) : (
-              <p className="text-sm leading-6 text-muted-foreground">
-                Topic counts will appear after profile sync.
-              </p>
-            )}
+          <div className="mt-4">
+            <TopicCoveragePie data={dashboard.topicRadar} />
           </div>
         </div>
       </div>
@@ -1005,6 +993,151 @@ function TopicBar({
       </div>
     </div>
   );
+}
+
+const topicPieColors = [
+  "#2fd9f4",
+  "#ddb7ff",
+  "#64f4ac",
+  "#ffb454",
+  "#ff6b6b",
+  "#7aa2ff",
+  "#f472b6",
+  "#c8d3ff",
+];
+
+function TopicCoveragePie({ data }: { data: TopicRadarPoint[] }) {
+  const topicSlices = buildTopicPieSlices(data);
+
+  if (topicSlices.length === 0) {
+    return (
+      <EmptyChart
+        label="No topic data yet"
+        detail="Topic counts will appear after profile sync."
+      />
+    );
+  }
+
+  const total = topicSlices.reduce((sum, slice) => sum + slice.value, 0);
+  const radius = 74;
+  const circumference = 2 * Math.PI * radius;
+  let offset = 0;
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-[220px_1fr] lg:items-center">
+      <div className="relative mx-auto h-[220px] w-[220px]">
+        <svg
+          className="h-full w-full -rotate-90"
+          role="img"
+          viewBox="0 0 220 220"
+          aria-label="Topic coverage pie chart"
+        >
+          <circle
+            cx="110"
+            cy="110"
+            fill="none"
+            r={radius}
+            stroke="rgba(255,255,255,0.08)"
+            strokeWidth="34"
+          />
+          {topicSlices.map((slice) => {
+            const dashLength = (slice.value / total) * circumference;
+            const dashOffset = offset;
+            offset += dashLength;
+
+            return (
+              <circle
+                cx="110"
+                cy="110"
+                fill="none"
+                key={slice.label}
+                r={radius}
+                stroke={slice.color}
+                strokeDasharray={`${dashLength} ${Math.max(circumference - dashLength, 0)}`}
+                strokeDashoffset={-dashOffset}
+                strokeLinecap="butt"
+                strokeWidth="34"
+              >
+                <title>
+                  {`${slice.label}: ${slice.value} solved (${formatTopicShare(slice.value, total)})`}
+                </title>
+              </circle>
+            );
+          })}
+        </svg>
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+          <span className="font-mono text-[10px] uppercase text-muted-foreground">
+            total
+          </span>
+          <span className="mt-1 text-3xl font-bold leading-none">
+            {formatCompactNumber(total)}
+          </span>
+          <span className="mt-1 text-xs text-muted-foreground">tagged solves</span>
+        </div>
+      </div>
+
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
+        {topicSlices.map((slice) => (
+          <div
+            className="flex items-center justify-between gap-3 rounded-md border border-white/10 bg-white/[0.03] px-3 py-2"
+            key={slice.label}
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <span
+                className="h-2.5 w-2.5 shrink-0 rounded-full"
+                style={{ backgroundColor: slice.color }}
+              />
+              <span className="truncate text-sm font-medium capitalize">
+                {slice.label}
+              </span>
+            </span>
+            <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+              {slice.value} · {formatTopicShare(slice.value, total)}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function buildTopicPieSlices(data: TopicRadarPoint[]) {
+  const sorted = data
+    .filter((topic) => topic.score > 0)
+    .sort((first, second) => second.score - first.score);
+  const visible = sorted.slice(0, 7).map((topic, index) => ({
+    label: topic.topic,
+    value: topic.score,
+    color: topicPieColors[index % topicPieColors.length],
+  }));
+  const otherTotal = sorted
+    .slice(7)
+    .reduce((sum, topic) => sum + topic.score, 0);
+
+  if (otherTotal > 0) {
+    visible.push({
+      label: "Other",
+      value: otherTotal,
+      color: topicPieColors[7],
+    });
+  }
+
+  return visible;
+}
+
+function formatTopicShare(value: number, total: number) {
+  if (total <= 0) {
+    return "0%";
+  }
+
+  return `${Math.round((value / total) * 100)}%`;
+}
+
+function formatCompactNumber(value: number) {
+  return new Intl.NumberFormat(undefined, {
+    maximumFractionDigits: 1,
+    notation: value >= 1000 ? "compact" : "standard",
+  }).format(value);
 }
 
 function ProfileCard({

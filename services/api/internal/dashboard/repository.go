@@ -334,13 +334,17 @@ func (r *Repository) ListPlatformSolved(ctx context.Context, userID string) ([]P
 }
 
 func (r *Repository) CountOverallActiveDays(ctx context.Context, userID string) (int, error) {
-	activeDates := map[string]map[string]struct{}{}
-	minimumKnownActiveDays := map[string]int{}
+	activeDates := map[string]struct{}{}
+	minimumKnownActiveDays := 0
 
 	submissionRows, err := r.pool.Query(ctx, `
-		SELECT platform::text, (submitted_at AT TIME ZONE 'UTC')::date::text
+		SELECT submissions.platform::text, (submissions.submitted_at AT TIME ZONE 'UTC')::date::text
 		FROM submissions
-		WHERE user_id = $1
+		INNER JOIN connected_profiles profiles
+			ON profiles.id = submissions.connected_profile_id
+		WHERE submissions.user_id = $1
+			AND profiles.user_id = $1
+			AND profiles.status = 'active'
 	`, userID)
 	if err != nil {
 		return 0, fmt.Errorf("list submission active days: %w", err)
@@ -352,7 +356,7 @@ func (r *Repository) CountOverallActiveDays(ctx context.Context, userID string) 
 			submissionRows.Close()
 			return 0, fmt.Errorf("scan submission active day: %w", err)
 		}
-		addDashboardActiveDate(activeDates, platform, date)
+		addDashboardActiveDate(activeDates, date)
 	}
 	if err := submissionRows.Err(); err != nil {
 		submissionRows.Close()
@@ -361,9 +365,13 @@ func (r *Repository) CountOverallActiveDays(ctx context.Context, userID string) 
 	submissionRows.Close()
 
 	activityRows, err := r.pool.Query(ctx, `
-		SELECT platform::text, window_30_days
-		FROM platform_activity_summaries
-		WHERE user_id = $1
+		SELECT activity.platform::text, activity.window_30_days
+		FROM platform_activity_summaries activity
+		INNER JOIN connected_profiles profiles
+			ON profiles.id = activity.connected_profile_id
+		WHERE activity.user_id = $1
+			AND profiles.user_id = $1
+			AND profiles.status = 'active'
 	`, userID)
 	if err != nil {
 		return 0, fmt.Errorf("list activity windows: %w", err)
@@ -375,7 +383,7 @@ func (r *Repository) CountOverallActiveDays(ctx context.Context, userID string) 
 			activityRows.Close()
 			return 0, fmt.Errorf("scan activity window: %w", err)
 		}
-		addActivityWindowDates(activeDates, platform, payload)
+		addActivityWindowDates(activeDates, payload)
 	}
 	if err := activityRows.Err(); err != nil {
 		activityRows.Close()
@@ -384,9 +392,13 @@ func (r *Repository) CountOverallActiveDays(ctx context.Context, userID string) 
 	activityRows.Close()
 
 	profileRows, err := r.pool.Query(ctx, `
-		SELECT platform::text, profile_payload
-		FROM platform_profile_stats
-		WHERE user_id = $1
+		SELECT stats.platform::text, stats.profile_payload
+		FROM platform_profile_stats stats
+		INNER JOIN connected_profiles profiles
+			ON profiles.id = stats.connected_profile_id
+		WHERE stats.user_id = $1
+			AND profiles.user_id = $1
+			AND profiles.status = 'active'
 	`, userID)
 	if err != nil {
 		return 0, fmt.Errorf("list activity profile payloads: %w", err)
@@ -398,7 +410,7 @@ func (r *Repository) CountOverallActiveDays(ctx context.Context, userID string) 
 			profileRows.Close()
 			return 0, fmt.Errorf("scan activity profile payload: %w", err)
 		}
-		minimumKnownActiveDays[platform] = max(minimumKnownActiveDays[platform], addProfilePayloadActiveDates(activeDates, platform, payload))
+		minimumKnownActiveDays = max(minimumKnownActiveDays, addProfilePayloadActiveDates(activeDates, platform, payload))
 	}
 	if err := profileRows.Err(); err != nil {
 		profileRows.Close()
@@ -406,7 +418,7 @@ func (r *Repository) CountOverallActiveDays(ctx context.Context, userID string) 
 	}
 	profileRows.Close()
 
-	return cumulativePlatformActiveDays(activeDates, minimumKnownActiveDays), nil
+	return totalUniqueActiveDays(activeDates, minimumKnownActiveDays), nil
 }
 
 func (r *Repository) ListRecentSubmissions(ctx context.Context, userID string, limit int) ([]recentSubmission, error) {
@@ -496,7 +508,7 @@ type dashboardCodeChefPayload struct {
 	ProfilePage     string                 `json:"profilePage"`
 }
 
-func addActivityWindowDates(activeDates map[string]map[string]struct{}, platform string, payload []byte) {
+func addActivityWindowDates(activeDates map[string]struct{}, payload []byte) {
 	var window dashboardActivityWindowPayload
 	if err := json.Unmarshal(payload, &window); err != nil {
 		return
@@ -505,22 +517,22 @@ func addActivityWindowDates(activeDates map[string]map[string]struct{}, platform
 		if day.Submitted <= 0 {
 			continue
 		}
-		addDashboardActiveDate(activeDates, platform, day.Date)
+		addDashboardActiveDate(activeDates, day.Date)
 	}
 }
 
-func addProfilePayloadActiveDates(activeDates map[string]map[string]struct{}, platform string, payload []byte) int {
+func addProfilePayloadActiveDates(activeDates map[string]struct{}, platform string, payload []byte) int {
 	switch strings.ToLower(platform) {
 	case "leetcode":
-		return addLeetCodeCalendarDates(activeDates, platform, payload)
+		return addLeetCodeCalendarDates(activeDates, payload)
 	case "codechef":
-		addCodeChefHeatmapDates(activeDates, platform, payload)
+		addCodeChefHeatmapDates(activeDates, payload)
 	}
 
 	return 0
 }
 
-func addLeetCodeCalendarDates(activeDates map[string]map[string]struct{}, platform string, payload []byte) int {
+func addLeetCodeCalendarDates(activeDates map[string]struct{}, payload []byte) int {
 	var decoded dashboardLeetCodePayload
 	if err := json.Unmarshal(payload, &decoded); err != nil {
 		return 0
@@ -540,20 +552,20 @@ func addLeetCodeCalendarDates(activeDates map[string]map[string]struct{}, platfo
 			if err != nil || unixSeconds <= 0 {
 				continue
 			}
-			addDashboardActiveDate(activeDates, platform, time.Unix(unixSeconds, 0).UTC().Format("2006-01-02"))
+			addDashboardActiveDate(activeDates, time.Unix(unixSeconds, 0).UTC().Format("2006-01-02"))
 		}
 	}
 
 	return calendar.TotalActiveDays
 }
 
-func addCodeChefHeatmapDates(activeDates map[string]map[string]struct{}, platform string, payload []byte) {
+func addCodeChefHeatmapDates(activeDates map[string]struct{}, payload []byte) {
 	var decoded dashboardCodeChefPayload
 	if err := json.Unmarshal(payload, &decoded); err != nil {
 		return
 	}
 
-	addCodeChefActivityDays(activeDates, platform, decoded.ActivityHeatmap)
+	addCodeChefActivityDays(activeDates, decoded.ActivityHeatmap)
 	if len(decoded.ActivityHeatmap) > 0 || decoded.ProfilePage == "" {
 		return
 	}
@@ -567,46 +579,26 @@ func addCodeChefHeatmapDates(activeDates map[string]map[string]struct{}, platfor
 	if err := json.Unmarshal([]byte(match[1]), &days); err != nil {
 		return
 	}
-	addCodeChefActivityDays(activeDates, platform, days)
+	addCodeChefActivityDays(activeDates, days)
 }
 
-func addCodeChefActivityDays(activeDates map[string]map[string]struct{}, platform string, days []dashboardActivityDay) {
+func addCodeChefActivityDays(activeDates map[string]struct{}, days []dashboardActivityDay) {
 	for _, day := range days {
 		if day.Count <= 0 && day.Value <= 0 && day.Submitted <= 0 {
 			continue
 		}
-		addDashboardActiveDate(activeDates, platform, day.Date)
+		addDashboardActiveDate(activeDates, day.Date)
 	}
 }
 
-func addDashboardActiveDate(activeDates map[string]map[string]struct{}, platform string, value string) {
+func addDashboardActiveDate(activeDates map[string]struct{}, value string) {
 	if normalized := normalizeDashboardDate(value); normalized != "" {
-		platform = strings.ToLower(strings.TrimSpace(platform))
-		if platform == "" {
-			platform = "unknown"
-		}
-		if _, ok := activeDates[platform]; !ok {
-			activeDates[platform] = map[string]struct{}{}
-		}
-		activeDates[platform][normalized] = struct{}{}
+		activeDates[normalized] = struct{}{}
 	}
 }
 
-func cumulativePlatformActiveDays(activeDates map[string]map[string]struct{}, minimumKnownActiveDays map[string]int) int {
-	total := 0
-	seenPlatforms := map[string]struct{}{}
-	for platform, dates := range activeDates {
-		seenPlatforms[platform] = struct{}{}
-		total += max(len(dates), minimumKnownActiveDays[platform])
-	}
-	for platform, minimum := range minimumKnownActiveDays {
-		if _, ok := seenPlatforms[platform]; ok {
-			continue
-		}
-		total += minimum
-	}
-
-	return total
+func totalUniqueActiveDays(activeDates map[string]struct{}, minimumKnownActiveDays int) int {
+	return max(len(activeDates), minimumKnownActiveDays)
 }
 
 func normalizeDashboardDate(value string) string {

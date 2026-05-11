@@ -7,16 +7,21 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
-const defaultBaseURL = "https://www.codechef.com"
+const (
+	defaultBaseURL           = "https://www.codechef.com"
+	maxRecentSubmissionPages = 20
+)
 
 type Client struct {
-	baseURL    string
-	httpClient *http.Client
+	baseURL                        string
+	httpClient                     *http.Client
+	problemRatingEnrichmentEnabled bool
 }
 
 type problemCatalogResponse struct {
@@ -36,9 +41,14 @@ func NewClient(httpClient *http.Client) *Client {
 	}
 
 	return &Client{
-		baseURL:    defaultBaseURL,
-		httpClient: httpClient,
+		baseURL:                        defaultBaseURL,
+		httpClient:                     httpClient,
+		problemRatingEnrichmentEnabled: false,
 	}
+}
+
+func (c *Client) SetProblemRatingEnrichmentEnabled(enabled bool) {
+	c.problemRatingEnrichmentEnabled = enabled
 }
 
 func (c *Client) FetchProfile(ctx context.Context, handle string) (*Profile, error) {
@@ -57,23 +67,20 @@ func (c *Client) FetchProfile(ctx context.Context, handle string) (*Profile, err
 		return nil, err
 	}
 
-	recentPayload, err := c.doGET(ctx, "/recent/user", map[string]string{
-		"user_handle": handle,
-		"page":        "0",
-	})
-	if err != nil {
-		profile.Warnings = append(profile.Warnings, fmt.Sprintf("recent activity fetch failed: %v", err))
-	} else {
-		submissions, err := normalizeRecentSubmissions(recentPayload)
-		if err != nil {
-			profile.Warnings = append(profile.Warnings, fmt.Sprintf("recent activity parse failed: %v", err))
-		} else {
-			profile.RecentSubmissions = submissions
-		}
+	recentPageLimit := 1
+	if c.problemRatingEnrichmentEnabled {
+		recentPageLimit = maxRecentSubmissionPages
 	}
+	recentSubmissions, recentPayloads, recentWarnings := c.fetchRecentSubmissions(ctx, handle, recentPageLimit)
+	profile.RecentSubmissions = recentSubmissions
+	profile.Warnings = append(profile.Warnings, recentWarnings...)
 
-	if err := c.enrichProblemRatings(ctx, profile); err != nil {
-		profile.Warnings = append(profile.Warnings, err.Error())
+	if c.problemRatingEnrichmentEnabled {
+		if err := c.enrichProblemRatings(ctx, profile); err != nil {
+			profile.Warnings = append(profile.Warnings, err.Error())
+		}
+	} else if len(profile.SolvedProblems) > 0 || len(profile.RecentSubmissions) > 0 {
+		profile.Warnings = append(profile.Warnings, "codechef problem difficulty enrichment is disabled")
 	}
 
 	rawPayload, err := json.Marshal(map[string]any{
@@ -81,13 +88,14 @@ func (c *Client) FetchProfile(ctx context.Context, handle string) (*Profile, err
 		"activityHeatmap": profile.ActivityHeatmap,
 		"problemRatings":  collectProblemRatings(profile),
 		"recentUser": func() any {
-			if recentPayload == nil {
+			if len(recentPayloads) == 0 {
 				return nil
 			}
-			return string(recentPayload)
+			return recentPayloads[0]
 		}(),
-		"warnings":    profile.Warnings,
-		"syncedAtUtc": time.Now().UTC().Format(time.RFC3339),
+		"recentUserPages": recentPayloads,
+		"warnings":        profile.Warnings,
+		"syncedAtUtc":     time.Now().UTC().Format(time.RFC3339),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("encode codechef sync payload: %w", err)
@@ -95,6 +103,109 @@ func (c *Client) FetchProfile(ctx context.Context, handle string) (*Profile, err
 	profile.RawPayload = rawPayload
 
 	return profile, nil
+}
+
+func (c *Client) fetchRecentSubmissions(ctx context.Context, handle string, maxPages int) ([]RecentSubmission, []string, []string) {
+	firstPayload, err := c.fetchRecentSubmissionPage(ctx, handle, 0)
+	if err != nil {
+		return []RecentSubmission{}, nil, []string{fmt.Sprintf("recent activity fetch failed: %v", err)}
+	}
+
+	payloads := []string{string(firstPayload)}
+	submissions := []RecentSubmission{}
+	warnings := []string{}
+	seen := map[string]struct{}{}
+
+	firstSubmissions, err := normalizeRecentSubmissions(firstPayload)
+	if err != nil {
+		warnings = append(warnings, fmt.Sprintf("recent activity page 0 parse failed: %v", err))
+	} else {
+		submissions = appendUniqueRecentSubmissions(submissions, firstSubmissions, seen)
+	}
+
+	pageCount := recentSubmissionPageCount(firstPayload)
+	if pageCount <= 0 {
+		pageCount = 1
+	}
+	if maxPages <= 0 {
+		maxPages = 1
+	}
+	if pageCount > maxPages {
+		if maxPages > 1 {
+			warnings = append(warnings, fmt.Sprintf("codechef recent activity capped at %d of %d pages", maxPages, pageCount))
+		}
+		pageCount = maxPages
+	}
+
+	for page := 1; page < pageCount; page++ {
+		payload, err := c.fetchRecentSubmissionPage(ctx, handle, page)
+		if err != nil {
+			warnings = append(warnings, fmt.Sprintf("recent activity page %d fetch failed: %v", page, err))
+			continue
+		}
+		payloads = append(payloads, string(payload))
+
+		pageSubmissions, err := normalizeRecentSubmissions(payload)
+		if err != nil {
+			warnings = append(warnings, fmt.Sprintf("recent activity page %d parse failed: %v", page, err))
+			continue
+		}
+		submissions = appendUniqueRecentSubmissions(submissions, pageSubmissions, seen)
+	}
+
+	return submissions, payloads, warnings
+}
+
+func (c *Client) fetchRecentSubmissionPage(ctx context.Context, handle string, page int) ([]byte, error) {
+	return c.doGET(ctx, "/recent/user", map[string]string{
+		"user_handle": handle,
+		"page":        fmt.Sprintf("%d", page),
+	})
+}
+
+func recentSubmissionPageCount(payload []byte) int {
+	var response map[string]any
+	if err := json.Unmarshal(payload, &response); err != nil {
+		return 1
+	}
+	maxPage := intFromAny(response["max_page"])
+	if maxPage <= 0 {
+		return 1
+	}
+	return maxPage
+}
+
+func appendUniqueRecentSubmissions(result []RecentSubmission, submissions []RecentSubmission, seen map[string]struct{}) []RecentSubmission {
+	for _, submission := range submissions {
+		key := recentSubmissionKey(submission)
+		if key == "" {
+			continue
+		}
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		result = append(result, submission)
+	}
+
+	return result
+}
+
+func recentSubmissionKey(submission RecentSubmission) string {
+	if submission.ID != "" {
+		return "id:" + submission.ID
+	}
+
+	parts := []string{
+		strings.ToUpper(strings.TrimSpace(submission.ProblemCode)),
+		strconv.FormatInt(submission.SubmittedAtUnix, 10),
+		strings.ToUpper(strings.TrimSpace(submission.Verdict)),
+	}
+	key := strings.Join(parts, ":")
+	if strings.Trim(key, ":") == "" {
+		return ""
+	}
+	return key
 }
 
 func (c *Client) enrichProblemRatings(ctx context.Context, profile *Profile) error {

@@ -3,7 +3,7 @@ package dashboard
 import "testing"
 
 func TestAddLeetCodeCalendarDates(t *testing.T) {
-	activeDates := map[string]map[string]struct{}{}
+	activeDates := map[string]struct{}{}
 	payload := []byte(`{
 		"data": {
 			"matchedUser": {
@@ -20,42 +20,42 @@ func TestAddLeetCodeCalendarDates(t *testing.T) {
 	if minimum != 512 {
 		t.Fatalf("minimum = %d, want 512", minimum)
 	}
-	if len(activeDates["leetcode"]) != 2 {
+	if len(activeDates) != 2 {
 		t.Fatalf("active dates = %d, want 2: %#v", len(activeDates), activeDates)
 	}
-	if total := cumulativePlatformActiveDays(activeDates, map[string]int{"leetcode": minimum}); total != 512 {
-		t.Fatalf("cumulative total = %d, want 512", total)
+	if total := totalUniqueActiveDays(activeDates, minimum); total != 512 {
+		t.Fatalf("unique total = %d, want 512", total)
 	}
 }
 
 func TestAddCodeChefHeatmapDatesFromCurrentProfilePage(t *testing.T) {
-	activeDates := map[string]map[string]struct{}{}
+	activeDates := map[string]struct{}{}
 	payload := []byte(`{
 		"profilePage": "<script>var userDailySubmissionsStats = [{\"date\":\"2025-6-18\",\"value\":9}, {\"date\":\"2025-11-6\",\"value\":6}];</script>"
 	}`)
 
 	addProfilePayloadActiveDates(activeDates, "codechef", payload)
 
-	if len(activeDates["codechef"]) != 2 {
+	if len(activeDates) != 2 {
 		t.Fatalf("active dates = %d, want 2: %#v", len(activeDates), activeDates)
 	}
-	if _, ok := activeDates["codechef"]["2025-06-18"]; !ok {
+	if _, ok := activeDates["2025-06-18"]; !ok {
 		t.Fatalf("expected normalized 2025-06-18 date: %#v", activeDates)
 	}
-	if _, ok := activeDates["codechef"]["2025-11-06"]; !ok {
+	if _, ok := activeDates["2025-11-06"]; !ok {
 		t.Fatalf("expected normalized 2025-11-06 date: %#v", activeDates)
 	}
 }
 
-func TestCumulativePlatformActiveDaysCountsPlatformsSeparately(t *testing.T) {
-	activeDates := map[string]map[string]struct{}{}
-	addDashboardActiveDate(activeDates, "codeforces", "2026-05-01")
-	addDashboardActiveDate(activeDates, "leetcode", "2026-05-01")
-	addDashboardActiveDate(activeDates, "codechef", "2026-05-02")
+func TestTotalUniqueActiveDaysDeduplicatesAcrossPlatforms(t *testing.T) {
+	activeDates := map[string]struct{}{}
+	addDashboardActiveDate(activeDates, "2026-05-01")
+	addDashboardActiveDate(activeDates, "2026-05-01")
+	addDashboardActiveDate(activeDates, "2026-05-02")
 
-	total := cumulativePlatformActiveDays(activeDates, map[string]int{})
+	total := totalUniqueActiveDays(activeDates, 0)
 
-	if total != 3 {
-		t.Fatalf("total = %d, want 3", total)
+	if total != 2 {
+		t.Fatalf("total = %d, want 2", total)
 	}
 }

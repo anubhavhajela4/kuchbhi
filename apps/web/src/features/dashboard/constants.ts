@@ -59,7 +59,7 @@ export const emptyDashboard: DashboardResponse = {
   profiles: [],
   metrics: [
     { label: "Solved", value: "0", detail: "Sync a profile to load totals" },
-    { label: "Active days", value: "0", detail: "Cumulative platform active days across synced profiles" },
+    { label: "Active days", value: "0", detail: "Unique active dates across all synced profiles" },
     { label: "30-day accepted", value: "0", detail: "Accepted submissions from sync" },
     { label: "Consistency", value: "0", detail: "Active days in the last 7 days" },
   ],

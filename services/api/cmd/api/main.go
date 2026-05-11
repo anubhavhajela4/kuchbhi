@@ -77,6 +77,7 @@ func main() {
 	leetcodeClient := leetcode.NewClient(nil)
 	codeforcesClient := codeforces.NewClient(nil)
 	codechefClient := codechef.NewClient(nil)
+	codechefClient.SetProblemRatingEnrichmentEnabled(cfg.CodeChefDifficultyEnrichmentEnabled)
 	syncRepository := profilesync.NewRepository(dbPool)
 	syncService := profilesync.NewService(profileRepository, syncRepository, leetcodeClient, codeforcesClient, codechefClient)
 

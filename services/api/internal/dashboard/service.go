@@ -119,7 +119,7 @@ func buildMetrics(stats *platformStats, activities []*platformActivity, overallA
 
 	return []Metric{
 		{Label: "Solved", Value: fmt.Sprintf("%d", totalSolved), Detail: solvedDetail(totalSolved, easySolved, mediumSolved, hardSolved)},
-		{Label: "Active days", Value: fmt.Sprintf("%d", overallActiveDays), Detail: "Cumulative platform active days across synced profiles"},
+		{Label: "Active days", Value: fmt.Sprintf("%d", overallActiveDays), Detail: "Unique active dates across all synced profiles"},
 		{Label: "30-day accepted", Value: fmt.Sprintf("%d", window30Days.AcceptedSubmissions), Detail: "Accepted submissions across all active profiles"},
 		{Label: "Consistency", Value: fmt.Sprintf("%d/7", window7Days.ActiveDays), Detail: "Active days across all platforms in the last 7 days"},
 	}
