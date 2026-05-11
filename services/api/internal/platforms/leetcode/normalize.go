@@ -32,6 +32,7 @@ func normalizeProfile(payload []byte) (*Profile, error) {
 		Badges:            normalizeBadges(user.Badges),
 		ContestRanking:    normalizeContestRanking(response.Data.UserContestRanking),
 		ContestHistory:    normalizeContestHistory(response.Data.UserContestHistory),
+		UserCalendar:      normalizeUserCalendar(user.UserCalendar),
 		RecentSubmissions: normalizeRecentSubmissions(response.Data.RecentSubmissionList),
 		RawPayload:        append([]byte(nil), payload...),
 	}
@@ -108,6 +109,19 @@ func normalizeContestRanking(raw *userContestRanking) *ContestRanking {
 		Rating:           raw.Rating,
 		GlobalRanking:    raw.GlobalRanking,
 		TopPercentage:    raw.TopPercentage,
+	}
+}
+
+func normalizeUserCalendar(raw *userCalendarRaw) *UserCalendar {
+	if raw == nil {
+		return nil
+	}
+
+	return &UserCalendar{
+		Streak:             raw.Streak,
+		TotalActiveDays:    raw.TotalActiveDays,
+		ActiveYears:        append([]int(nil), raw.ActiveYears...),
+		SubmissionCalendar: raw.SubmissionCalendar,
 	}
 }
 

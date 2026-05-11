@@ -42,6 +42,12 @@ query leetcodeProfile($username: String!, $recentLimit: Int!) {
       displayName
       icon
     }
+    userCalendar {
+      streak
+      totalActiveDays
+      activeYears
+      submissionCalendar
+    }
   }
   userContestRanking(username: $username) {
     attendedContestsCount

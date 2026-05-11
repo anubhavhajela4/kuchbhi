@@ -8,7 +8,9 @@ import {
   Clock3,
   Plus,
   RefreshCw,
+  Settings2,
   Trash2,
+  X,
 } from "lucide-react";
 
 import {
@@ -21,48 +23,76 @@ import { useDashboardData } from "@/features/dashboard/use-dashboard-data";
 import type {
   ActivityPoint,
   ConnectedProfile,
+  DashboardResponse,
   Platform,
   PlatformSolved,
   RatingPoint,
+  TopicRadarPoint,
 } from "@/types/api";
-import { useMemo, useState } from "react";
+import { useEffect, useState } from "react";
+
+const ratingPlatforms = ["leetcode", "codeforces", "codechef"] satisfies Platform[];
+const profilePlatforms = ["codeforces", "leetcode", "codechef"] satisfies Platform[];
 
 export function DashboardView() {
-  const [platform, setPlatform] = useState<Platform>("leetcode");
-  const [handle, setHandle] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [profilePlatform, setProfilePlatform] = useState<Platform>("leetcode");
+  const [profileHandle, setProfileHandle] = useState("");
+  const [onboardingHandles, setOnboardingHandles] = useState<Record<Platform, string>>({
+    codeforces: "",
+    leetcode: "",
+    codechef: "",
+  });
+  const [ratingPlatform, setRatingPlatform] = useState<Platform>("leetcode");
   const {
     dashboard,
     loading,
     profiles,
     removeProfile,
     saveProfile,
+    saveProfiles,
     setSyncMessage,
     submittingProfile,
-    syncProfile,
+    syncAllProfiles,
     syncingProfile,
     syncMessage,
   } = useDashboardData();
 
-  const activeProfiles = useMemo(
-    () => profiles.filter((profile) => profile.status === "active").length,
-    [profiles],
-  );
+  const selectedRatingHistory =
+    dashboard.ratingHistoryByPlatform[ratingPlatform] ?? [];
 
-  const totalSolved = useMemo(
-    () =>
-      dashboard.platformSolved.reduce(
-        (total, current) => total + current.solved,
-        0,
-      ),
-    [dashboard.platformSolved],
-  );
-
-  async function handleAddProfile(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const saved = await saveProfile(platform, handle);
-    if (saved) {
-      setHandle("");
+  useEffect(() => {
+    if (selectedRatingHistory.length > 0) {
+      return;
     }
+
+    const firstPlatformWithRating = ratingPlatforms.find(
+      (option) => (dashboard.ratingHistoryByPlatform[option] ?? []).length > 0,
+    );
+    if (firstPlatformWithRating && firstPlatformWithRating !== ratingPlatform) {
+      setRatingPlatform(firstPlatformWithRating);
+    }
+  }, [dashboard.ratingHistoryByPlatform, ratingPlatform, selectedRatingHistory.length]);
+
+  function selectProfilePlatform(nextPlatform: Platform) {
+    const existingProfile = profiles.find((profile) => profile.platform === nextPlatform);
+    setProfilePlatform(nextPlatform);
+    setProfileHandle(existingProfile?.handle ?? "");
+    setSyncMessage(null);
+  }
+
+  async function handleSaveProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const saved = await saveProfile(profilePlatform, profileHandle);
+    if (saved) {
+      const existingProfile = profiles.find((profile) => profile.platform === profilePlatform);
+      setProfileHandle(existingProfile?.handle ?? profileHandle.trim());
+    }
+  }
+
+  async function handleOnboardingSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await saveProfiles(onboardingHandles);
   }
 
   if (loading) {
@@ -70,6 +100,18 @@ export function DashboardView() {
       <div className="flex h-96 items-center justify-center font-mono text-primary">
         Initializing coach engine...
       </div>
+    );
+  }
+
+  if (profiles.length === 0) {
+    return (
+      <OnboardingProfiles
+        handles={onboardingHandles}
+        onChange={setOnboardingHandles}
+        onSubmit={handleOnboardingSubmit}
+        submitting={submittingProfile}
+        syncMessage={syncMessage}
+      />
     );
   }
 
@@ -148,102 +190,23 @@ export function DashboardView() {
       </div>
 
       <aside className="glass-panel rounded-xl p-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <p className="font-mono text-[11px] uppercase text-tertiary">
-              connected handles
-            </p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {activeProfiles} active of {profiles.length}
-            </p>
-          </div>
-          <button
-            className="flex h-9 items-center gap-2 rounded-md border border-white/10 bg-white/[0.03] px-3 text-xs font-semibold text-primary"
-            type="button"
-            onClick={() => {
-              void syncProfile(platform);
-            }}
-            disabled={syncingProfile !== null}
-          >
-            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            {syncingProfile === platform ? "Syncing" : `Sync ${platformLabels[platform].slice(0, 2).toUpperCase()}`}
-          </button>
-        </div>
-
-        {syncMessage ? (
-          <p
-            className="mt-3 rounded-md border border-primary/20 bg-primary/10 px-3 py-2 text-xs text-muted-foreground"
-            role="status"
-          >
-            {syncMessage}
-          </p>
-        ) : null}
-
-        <form
-          className="mt-4 rounded-lg border border-white/10 bg-black/40 p-3"
-          onSubmit={handleAddProfile}
-        >
-          <div className="grid grid-cols-3 gap-2">
-            {(["codeforces", "leetcode", "codechef"] satisfies Platform[]).map((option) => (
-              <button
-                className={`rounded-md border px-2 py-2 text-left transition ${
-                  platform === option
-                    ? "border-primary bg-primary/10 text-primary"
-                    : "border-white/10 bg-white/[0.03] text-muted-foreground"
-                }`}
-                key={option}
-                onClick={() => {
-                  setPlatform(option);
-                  setSyncMessage(null);
-                }}
-                type="button"
-              >
-                <span className="block font-mono text-[10px] uppercase">
-                  {platformLabels[option]}
-                </span>
-                <span
-                  className="mt-2 block h-1 rounded-full"
-                  style={{ backgroundColor: platformColors[option] }}
-                />
-              </button>
-            ))}
-          </div>
-
-          <div className="mt-3 grid gap-3">
-            <label className="block text-sm font-medium">
-              {platformLabels[platform]} handle
-              <input
-                className="focus-ring mt-2 h-10 w-full rounded-md border border-white/10 bg-black px-3 font-mono text-sm"
-                value={handle}
-                onChange={(event) => setHandle(event.target.value)}
-                placeholder={`${platform}_handle`}
-                required
-              />
-            </label>
-          </div>
-          <button
-            className="mt-3 flex h-10 w-full items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-bold text-primary-foreground shadow-glow"
-            type="submit"
-            disabled={submittingProfile}
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            {submittingProfile ? "Connecting..." : `Connect ${platformLabels[platform]}`}
-          </button>
-        </form>
-
-        <div className="mt-4 space-y-3">
-          {profiles.length ? (
-            profiles.map((profile) => (
-              <ProfileCard
-                key={profile.id}
-                profile={profile}
-                onRemove={removeProfile}
-              />
-            ))
-          ) : (
-            <EmptyProfiles />
-          )}
-        </div>
+        <CurrentRatingsPanel
+          dashboard={dashboard}
+          profiles={profiles}
+          onOpenSettings={() => {
+            const firstProfile = profiles[0];
+            if (firstProfile) {
+              setProfilePlatform(firstProfile.platform);
+              setProfileHandle(firstProfile.handle);
+            }
+            setSettingsOpen(true);
+          }}
+          onSyncAll={() => {
+            void syncAllProfiles();
+          }}
+          syncingProfile={syncingProfile}
+          syncMessage={syncMessage}
+        />
       </aside>
     </section>
 
@@ -251,16 +214,26 @@ export function DashboardView() {
       <ChartPanel
         title="Rating trajectory"
         eyebrow="contest performance"
-        footer="Backend target: GET /dashboard.ratingHistory"
+        footer="Switches between backend rating histories for each platform."
       >
-        <RatingChart data={dashboard.ratingHistory} />
+        <RatingSwitcher
+          current={ratingPlatform}
+          histories={dashboard.ratingHistoryByPlatform}
+          onChange={setRatingPlatform}
+        />
+        <RatingChart
+          color={platformColors[ratingPlatform]}
+          data={selectedRatingHistory}
+          platform={ratingPlatform}
+        />
+        <RecentSubmissionList activities={dashboard.recentActivity} />
       </ChartPanel>
 
       <div className="space-y-6">
         <ChartPanel
           title="Practice rhythm"
-          eyebrow="weekly activity"
-          footer="Solved vs attempted preview."
+          eyebrow="cumulative weekly activity"
+          footer="Accepted vs submitted across all active profiles."
         >
           <ActivityBars data={dashboard.activityTrend} />
         </ChartPanel>
@@ -275,7 +248,6 @@ export function DashboardView() {
                 <PlatformProgress
                   entry={entry}
                   key={entry.platform}
-                  totalSolved={totalSolved}
                 />
               ))
             ) : (
@@ -290,65 +262,11 @@ export function DashboardView() {
           <p className="font-mono text-[11px] uppercase text-tertiary">
             topic coverage
           </p>
-          <div className="mt-4 space-y-3">
-            {dashboard.topicRadar.length ? (
-              dashboard.topicRadar.map((topic) => (
-                <TopicBar
-                  key={topic.topic}
-                  label={topic.topic}
-                  score={topic.score}
-                  tone="strong"
-                />
-              ))
-            ) : (
-              <p className="text-sm leading-6 text-muted-foreground">
-                Topic counts will appear after profile sync.
-              </p>
-            )}
+          <div className="mt-4">
+            <TopicCoveragePie data={dashboard.topicRadar} />
           </div>
         </div>
       </div>
-    </section>
-
-    <section className="glass-panel rounded-xl p-4">
-      <div className="mb-4 flex items-end justify-between gap-3">
-        <div>
-          <p className="font-mono text-[11px] uppercase text-tertiary">
-            recent synced activity
-          </p>
-          <h2 className="mt-1 text-xl font-semibold">Latest synced submissions</h2>
-        </div>
-      </div>
-      {dashboard.recentActivity.length ? (
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {dashboard.recentActivity.slice(0, 6).map((activity) => (
-            <div
-              className="rounded-lg border border-white/10 bg-black/30 p-4"
-              key={activity.id}
-            >
-              <div className="flex items-center justify-between gap-3">
-                <span className="rounded-full border border-white/10 px-2 py-1 font-mono text-[10px] uppercase text-muted-foreground">
-                  {activity.difficulty}
-                </span>
-                <span className={`font-mono text-[10px] uppercase ${verdictTone(activity.verdict)}`}>
-                  {activity.verdict.replaceAll("_", " ")}
-                </span>
-              </div>
-              <h3 className="mt-3 line-clamp-2 text-sm font-semibold">
-                {activity.title}
-              </h3>
-              <p className="mt-2 text-xs text-muted-foreground">
-                {formatDateTime(activity.submittedAt)}
-              </p>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <EmptyChart
-          label="No recent submissions yet"
-          detail="Recent submissions will appear here when returned during sync."
-        />
-      )}
     </section>
 
     <section>
@@ -405,20 +323,476 @@ export function DashboardView() {
         <Endpoint label="Sync LC" value="POST /profiles/leetcode/sync" />
         <Endpoint label="Create CF" value="POST /profiles/codeforces" />
         <Endpoint label="Sync CF" value="POST /profiles/codeforces/sync" />
+        <Endpoint label="Create CC" value="POST /profiles/codechef" />
+        <Endpoint label="Sync CC" value="POST /profiles/codechef/sync" />
         <Endpoint label="Delete LC" value="DELETE /profiles/leetcode" />
         <Endpoint label="Delete CF" value="DELETE /profiles/codeforces" />
+        <Endpoint label="Delete CC" value="DELETE /profiles/codechef" />
       </dl>
     </details>
+    <ProfileSettingsSidebar
+      currentHandle={profileHandle}
+      currentPlatform={profilePlatform}
+      onClose={() => setSettingsOpen(false)}
+      onHandleChange={setProfileHandle}
+      onPlatformChange={selectProfilePlatform}
+      onRemove={removeProfile}
+      onSubmit={handleSaveProfile}
+      open={settingsOpen}
+      profiles={profiles}
+      submitting={submittingProfile}
+      syncMessage={syncMessage}
+    />
   </div>
 );
 }
 
-function RatingChart({ data }: { data: RatingPoint[] }) {
+function OnboardingProfiles({
+  handles,
+  onChange,
+  onSubmit,
+  submitting,
+  syncMessage,
+}: {
+  handles: Record<Platform, string>;
+  onChange: (handles: Record<Platform, string>) => void;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  submitting: boolean;
+  syncMessage: string | null;
+}) {
+  const hasAnyHandle = profilePlatforms.some((platform) => handles[platform].trim().length > 0);
+
+  return (
+    <section className="mx-auto max-w-3xl">
+      <div className="glass-panel rounded-xl p-6 shadow-glow lg:p-8">
+        <p className="font-mono text-[11px] uppercase text-tertiary">
+          profile setup
+        </p>
+        <h1 className="mt-4 text-3xl font-bold leading-tight sm:text-4xl">
+          Connect your coding handles before opening the dashboard.
+        </h1>
+        <p className="mt-4 max-w-2xl text-sm leading-7 text-muted-foreground">
+          Add the handles you want to track. The dashboard will unlock after at least one platform is connected, and sync can run for every connected profile from the dashboard settings.
+        </p>
+
+        <form className="mt-6 space-y-4" onSubmit={onSubmit}>
+          {profilePlatforms.map((platform) => (
+            <label
+              className="block rounded-lg border border-white/10 bg-black/30 p-4"
+              key={platform}
+            >
+              <span className="flex items-center justify-between gap-3">
+                <span>
+                  <span className="block text-sm font-semibold">
+                    {platformLabels[platform]}
+                  </span>
+                  <span className="mt-1 block font-mono text-[10px] uppercase text-muted-foreground">
+                    optional handle
+                  </span>
+                </span>
+                <span
+                  className="h-2 w-16 rounded-full"
+                  style={{ backgroundColor: platformColors[platform] }}
+                />
+              </span>
+              <input
+                className="focus-ring mt-3 h-11 w-full rounded-md border border-white/10 bg-black px-3 font-mono text-sm"
+                value={handles[platform]}
+                onChange={(event) =>
+                  onChange({ ...handles, [platform]: event.target.value })
+                }
+                placeholder={`${platform}_handle`}
+              />
+            </label>
+          ))}
+
+          {syncMessage ? (
+            <p
+              className="rounded-md border border-primary/20 bg-primary/10 px-3 py-2 text-xs text-muted-foreground"
+              role="status"
+            >
+              {syncMessage}
+            </p>
+          ) : null}
+
+          <button
+            className="flex h-11 w-full items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-bold text-primary-foreground shadow-glow disabled:opacity-60"
+            disabled={submitting || !hasAnyHandle}
+            type="submit"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            {submitting ? "Connecting..." : "Connect profiles"}
+          </button>
+        </form>
+      </div>
+    </section>
+  );
+}
+
+function CurrentRatingsPanel({
+  dashboard,
+  profiles,
+  onOpenSettings,
+  onSyncAll,
+  syncingProfile,
+  syncMessage,
+}: {
+  dashboard: DashboardResponse;
+  profiles: ConnectedProfile[];
+  onOpenSettings: () => void;
+  onSyncAll: () => void;
+  syncingProfile: Platform | "all" | null;
+  syncMessage: string | null;
+}) {
+  return (
+    <div>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="font-mono text-[11px] uppercase text-tertiary">
+            profile ratings
+          </p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Current rating from latest synced contests
+          </p>
+        </div>
+        <button
+          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-white/10 bg-white/[0.03] text-primary"
+          type="button"
+          onClick={onOpenSettings}
+          aria-label="Open profile settings"
+        >
+          <Settings2 className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
+
+      <div className="mt-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-1">
+        {profiles.map((profile) => (
+          <CurrentRatingCard
+            dashboard={dashboard}
+            key={profile.id}
+            profile={profile}
+          />
+        ))}
+      </div>
+
+      <div className="mt-4 flex gap-2">
+        <button
+          className="flex h-10 flex-1 items-center justify-center gap-2 rounded-md bg-primary px-3 text-xs font-bold text-primary-foreground shadow-glow disabled:opacity-60"
+          type="button"
+          onClick={onSyncAll}
+          disabled={syncingProfile !== null || profiles.length === 0}
+        >
+          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+          {syncingProfile === "all" ? "Syncing all" : "Sync all"}
+        </button>
+        <button
+          className="flex h-10 flex-1 items-center justify-center gap-2 rounded-md border border-white/10 bg-white/[0.03] px-3 text-xs font-semibold text-primary"
+          type="button"
+          onClick={onOpenSettings}
+        >
+          <Settings2 className="h-3.5 w-3.5" aria-hidden="true" />
+          Settings
+        </button>
+      </div>
+
+      {syncMessage ? (
+        <p
+          className="mt-3 rounded-md border border-primary/20 bg-primary/10 px-3 py-2 text-xs text-muted-foreground"
+          role="status"
+        >
+          {syncMessage}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function CurrentRatingCard({
+  dashboard,
+  profile,
+}: {
+  dashboard: DashboardResponse;
+  profile: ConnectedProfile;
+}) {
+  const color = platformColors[profile.platform];
+  const solvedEntry = dashboard.platformSolved.find((entry) => entry.platform === profile.platform);
+  const currentRating = currentRatingForPlatform(profile.platform, dashboard);
+  const maxRating = solvedEntry?.maxRating ?? maxRatingForPlatform(profile.platform, dashboard);
+  const title = ratingTitleForPlatform(profile.platform, currentRating);
+
+  return (
+    <div
+      className="rounded-lg border bg-black/30 p-4"
+      style={{
+        borderColor: `${color}35`,
+        boxShadow: `inset 3px 0 0 ${color}`,
+      }}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="truncate font-semibold">{profile.handle}</p>
+          <p className="mt-1 font-mono text-[10px] uppercase text-muted-foreground">
+            {platformLabels[profile.platform]}
+          </p>
+        </div>
+        <p className="text-2xl font-bold leading-none" style={{ color }}>
+          {currentRating ?? "Unrated"}
+        </p>
+      </div>
+      <div className="mt-4 grid grid-cols-2 gap-2 text-xs">
+        <div className="rounded-md bg-white/[0.03] p-2">
+          <p className="font-mono uppercase text-muted-foreground">peak</p>
+          <p className="mt-1 font-semibold" style={{ color }}>
+            {maxRating ?? "NA"}
+          </p>
+        </div>
+        <div className="rounded-md bg-white/[0.03] p-2">
+          <p className="font-mono uppercase text-muted-foreground">title</p>
+          <p className="mt-1 font-semibold" style={{ color }}>
+            {title}
+          </p>
+        </div>
+      </div>
+      <p className="mt-3 text-xs text-muted-foreground">
+        {formatLastSync(profile.lastSyncedAt)}
+      </p>
+    </div>
+  );
+}
+
+function RecentSubmissionList({ activities }: { activities: DashboardResponse["recentActivity"] }) {
+  return (
+    <div className="mt-3 border-t border-white/10 pt-3">
+      <div className="mb-3 flex items-end justify-between gap-3">
+        <div>
+          <p className="font-mono text-[11px] uppercase text-tertiary">
+            recent submissions
+          </p>
+          <h3 className="mt-1 text-sm font-semibold">Latest synced activity</h3>
+        </div>
+      </div>
+      {activities.length ? (
+        <div className="grid gap-2 md:grid-cols-2">
+          {activities.slice(0, 6).map((activity) => (
+            <a
+              className="group rounded-lg border border-white/10 bg-black/30 p-3 transition hover:border-primary/30 hover:bg-white/[0.04]"
+              href={activity.url || "#"}
+              key={activity.id}
+              rel="noreferrer"
+              target="_blank"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <span className="rounded-full border border-white/10 px-2 py-1 font-mono text-[10px] uppercase text-muted-foreground">
+                  {platformLabels[activity.platform]} · {activity.difficulty}
+                </span>
+                <span className={`font-mono text-[10px] uppercase ${verdictTone(activity.verdict)}`}>
+                  {activity.verdict.replaceAll("_", " ")}
+                </span>
+              </div>
+              <h4 className="mt-2 line-clamp-1 text-sm font-semibold transition group-hover:text-primary">
+                {activity.title}
+              </h4>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {formatDateTime(activity.submittedAt)}
+              </p>
+            </a>
+          ))}
+        </div>
+      ) : (
+        <div className="rounded-lg border border-dashed border-white/15 bg-white/[0.02] p-4 text-sm text-muted-foreground">
+          Recent submissions will appear here after sync.
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ProfileSettingsSidebar({
+  currentHandle,
+  currentPlatform,
+  onClose,
+  onHandleChange,
+  onPlatformChange,
+  onRemove,
+  onSubmit,
+  open,
+  profiles,
+  submitting,
+  syncMessage,
+}: {
+  currentHandle: string;
+  currentPlatform: Platform;
+  onClose: () => void;
+  onHandleChange: (handle: string) => void;
+  onPlatformChange: (platform: Platform) => void;
+  onRemove: (profile: ConnectedProfile) => void;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  open: boolean;
+  profiles: ConnectedProfile[];
+  submitting: boolean;
+  syncMessage: string | null;
+}) {
+  return (
+    <div
+      className={`fixed inset-0 z-50 transition ${
+        open ? "pointer-events-auto" : "pointer-events-none"
+      }`}
+      aria-hidden={!open}
+    >
+      <button
+        className={`absolute inset-0 bg-black/60 transition-opacity ${
+          open ? "opacity-100" : "opacity-0"
+        }`}
+        type="button"
+        onClick={onClose}
+        aria-label="Close profile settings"
+      />
+      <aside
+        className={`absolute right-0 top-0 h-full w-full max-w-md overflow-y-auto border-l border-white/10 bg-background p-5 shadow-2xl transition-transform duration-200 ${
+          open ? "translate-x-0" : "translate-x-full"
+        }`}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="font-mono text-[11px] uppercase text-tertiary">
+              profile settings
+            </p>
+            <h2 className="mt-2 text-2xl font-semibold">Connect or update handles</h2>
+          </div>
+          <button
+            className="flex h-9 w-9 items-center justify-center rounded-md border border-white/10 bg-white/[0.03] text-primary"
+            type="button"
+            onClick={onClose}
+            aria-label="Close settings"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <form
+          className="mt-5 rounded-lg border border-white/10 bg-black/30 p-3"
+          onSubmit={onSubmit}
+        >
+          <div className="grid grid-cols-3 gap-2">
+            {profilePlatforms.map((option) => (
+              <button
+                className={`rounded-md border px-2 py-2 text-left transition ${
+                  currentPlatform === option
+                    ? "border-primary bg-primary/10 text-primary"
+                    : "border-white/10 bg-white/[0.03] text-muted-foreground"
+                }`}
+                key={option}
+                onClick={() => onPlatformChange(option)}
+                type="button"
+              >
+                <span className="block font-mono text-[10px] uppercase">
+                  {platformLabels[option]}
+                </span>
+                <span
+                  className="mt-2 block h-1 rounded-full"
+                  style={{ backgroundColor: platformColors[option] }}
+                />
+              </button>
+            ))}
+          </div>
+
+          <label className="mt-3 block text-sm font-medium">
+            {platformLabels[currentPlatform]} handle
+            <input
+              className="focus-ring mt-2 h-10 w-full rounded-md border border-white/10 bg-black px-3 font-mono text-sm"
+              value={currentHandle}
+              onChange={(event) => onHandleChange(event.target.value)}
+              placeholder={`${currentPlatform}_handle`}
+              required
+            />
+          </label>
+
+          <button
+            className="mt-3 flex h-10 w-full items-center justify-center gap-2 rounded-md bg-primary px-4 text-sm font-bold text-primary-foreground shadow-glow disabled:opacity-60"
+            type="submit"
+            disabled={submitting}
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            {submitting ? "Saving..." : `Save ${platformLabels[currentPlatform]}`}
+          </button>
+        </form>
+
+        {syncMessage ? (
+          <p
+            className="mt-3 rounded-md border border-primary/20 bg-primary/10 px-3 py-2 text-xs text-muted-foreground"
+            role="status"
+          >
+            {syncMessage}
+          </p>
+        ) : null}
+
+        <div className="mt-5 space-y-3">
+          {profiles.map((profile) => (
+            <ProfileCard
+              key={profile.id}
+              profile={profile}
+              onRemove={onRemove}
+            />
+          ))}
+        </div>
+      </aside>
+    </div>
+  );
+}
+
+function RatingSwitcher({
+  current,
+  histories,
+  onChange,
+}: {
+  current: Platform;
+  histories: Partial<Record<Platform, RatingPoint[]>>;
+  onChange: (platform: Platform) => void;
+}) {
+  return (
+    <div className="mb-3 grid grid-cols-3 gap-2">
+      {ratingPlatforms.map((option) => {
+        const hasData = (histories[option] ?? []).length > 0;
+        const selected = current === option;
+
+        return (
+          <button
+            className={`rounded-md border px-3 py-2 text-left transition ${
+              selected
+                ? "border-primary bg-primary/10 text-primary"
+                : "border-white/10 bg-white/[0.03] text-muted-foreground"
+            } ${hasData ? "" : "opacity-60"}`}
+            key={option}
+            onClick={() => onChange(option)}
+            type="button"
+          >
+            <span className="block font-mono text-[10px] uppercase">
+              {platformLabels[option]}
+            </span>
+            <span className="mt-1 block text-xs">
+              {hasData ? `${histories[option]?.length ?? 0} contests` : "No rating"}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function RatingChart({
+  color,
+  data,
+  platform,
+}: {
+  color: string;
+  data: RatingPoint[];
+  platform: Platform;
+}) {
   if (data.length === 0) {
     return (
       <EmptyChart
         label="No rating history yet"
-        detail="Connect a rated profile and sync contests to populate this chart."
+        detail={`Connect and sync a rated ${platformLabels[platform]} profile to populate this chart.`}
       />
     );
   }
@@ -432,7 +806,7 @@ function RatingChart({ data }: { data: RatingPoint[] }) {
   const points = data.map((point, index) => {
     const x = padding + (index / Math.max(data.length - 1, 1)) * (width - padding * 2);
     const y = height - padding - ((point.rating - min) / range) * (height - padding * 2);
-    return { ...point, x, y };
+    return { ...point, displayLabel: formatRatingLabel(point), x, y };
   });
   const labelEvery = Math.max(1, Math.ceil(points.length / 6));
   const linePath = points
@@ -446,8 +820,8 @@ function RatingChart({ data }: { data: RatingPoint[] }) {
         <title>Rating trajectory chart</title>
         <defs>
           <linearGradient id="nativeRatingGradient" x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor="#adc6ff" stopOpacity="0.38" />
-            <stop offset="100%" stopColor="#adc6ff" stopOpacity="0" />
+            <stop offset="0%" stopColor={color} stopOpacity="0.38" />
+            <stop offset="100%" stopColor={color} stopOpacity="0" />
           </linearGradient>
         </defs>
         <rect
@@ -483,9 +857,12 @@ function RatingChart({ data }: { data: RatingPoint[] }) {
           );
         })}
         <path d={areaPath} fill="url(#nativeRatingGradient)" />
-        <path d={linePath} fill="none" stroke="#adc6ff" strokeWidth="3" />
+        <path d={linePath} fill="none" stroke={color} strokeWidth="3" />
         {points.map((point, index) => (
-          <g key={point.label}>
+          <g key={`${point.ratedAt}-${point.contestName}-${index}`}>
+            <title>
+              {`${point.contestName || platformLabels[platform]} · ${point.displayLabel} · ${point.rating}`}
+            </title>
             <circle cx={point.x} cy={point.y} fill="#050505" r="5" stroke="#2fd9f4" strokeWidth="2" />
             {index === points.length - 1 ? (
               <text
@@ -500,12 +877,12 @@ function RatingChart({ data }: { data: RatingPoint[] }) {
             ) : null}
             {index % labelEvery === 0 || index === points.length - 1 ? (
               <text fill="#c2c6d6" fontSize="11" textAnchor="middle" x={point.x} y={height - 8}>
-                {point.label}
+                {point.displayLabel}
               </text>
             ) : null}
           </g>
         ))}
-        <text fill="#adc6ff" fontSize="13" textAnchor="end" x={width - padding} y={points[points.length - 1].y - 14}>
+        <text fill={color} fontSize="13" textAnchor="end" x={width - padding} y={points[points.length - 1].y - 14}>
           {points[points.length - 1].rating}
         </text>
       </svg>
@@ -618,6 +995,151 @@ function TopicBar({
   );
 }
 
+const topicPieColors = [
+  "#2fd9f4",
+  "#ddb7ff",
+  "#64f4ac",
+  "#ffb454",
+  "#ff6b6b",
+  "#7aa2ff",
+  "#f472b6",
+  "#c8d3ff",
+];
+
+function TopicCoveragePie({ data }: { data: TopicRadarPoint[] }) {
+  const topicSlices = buildTopicPieSlices(data);
+
+  if (topicSlices.length === 0) {
+    return (
+      <EmptyChart
+        label="No topic data yet"
+        detail="Topic counts will appear after profile sync."
+      />
+    );
+  }
+
+  const total = topicSlices.reduce((sum, slice) => sum + slice.value, 0);
+  const radius = 74;
+  const circumference = 2 * Math.PI * radius;
+  let offset = 0;
+
+  return (
+    <div className="grid gap-4 lg:grid-cols-[220px_1fr] lg:items-center">
+      <div className="relative mx-auto h-[220px] w-[220px]">
+        <svg
+          className="h-full w-full -rotate-90"
+          role="img"
+          viewBox="0 0 220 220"
+          aria-label="Topic coverage pie chart"
+        >
+          <circle
+            cx="110"
+            cy="110"
+            fill="none"
+            r={radius}
+            stroke="rgba(255,255,255,0.08)"
+            strokeWidth="34"
+          />
+          {topicSlices.map((slice) => {
+            const dashLength = (slice.value / total) * circumference;
+            const dashOffset = offset;
+            offset += dashLength;
+
+            return (
+              <circle
+                cx="110"
+                cy="110"
+                fill="none"
+                key={slice.label}
+                r={radius}
+                stroke={slice.color}
+                strokeDasharray={`${dashLength} ${Math.max(circumference - dashLength, 0)}`}
+                strokeDashoffset={-dashOffset}
+                strokeLinecap="butt"
+                strokeWidth="34"
+              >
+                <title>
+                  {`${slice.label}: ${slice.value} solved (${formatTopicShare(slice.value, total)})`}
+                </title>
+              </circle>
+            );
+          })}
+        </svg>
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+          <span className="font-mono text-[10px] uppercase text-muted-foreground">
+            total
+          </span>
+          <span className="mt-1 text-3xl font-bold leading-none">
+            {formatCompactNumber(total)}
+          </span>
+          <span className="mt-1 text-xs text-muted-foreground">tagged solves</span>
+        </div>
+      </div>
+
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
+        {topicSlices.map((slice) => (
+          <div
+            className="flex items-center justify-between gap-3 rounded-md border border-white/10 bg-white/[0.03] px-3 py-2"
+            key={slice.label}
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <span
+                className="h-2.5 w-2.5 shrink-0 rounded-full"
+                style={{ backgroundColor: slice.color }}
+              />
+              <span className="truncate text-sm font-medium capitalize">
+                {slice.label}
+              </span>
+            </span>
+            <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
+              {slice.value} · {formatTopicShare(slice.value, total)}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function buildTopicPieSlices(data: TopicRadarPoint[]) {
+  const sorted = data
+    .filter((topic) => topic.score > 0)
+    .sort((first, second) => second.score - first.score);
+  const visible = sorted.slice(0, 7).map((topic, index) => ({
+    label: topic.topic,
+    value: topic.score,
+    color: topicPieColors[index % topicPieColors.length],
+  }));
+  const otherTotal = sorted
+    .slice(7)
+    .reduce((sum, topic) => sum + topic.score, 0);
+
+  if (otherTotal > 0) {
+    visible.push({
+      label: "Other",
+      value: otherTotal,
+      color: topicPieColors[7],
+    });
+  }
+
+  return visible;
+}
+
+function formatTopicShare(value: number, total: number) {
+  if (total <= 0) {
+    return "0%";
+  }
+
+  return `${Math.round((value / total) * 100)}%`;
+}
+
+function formatCompactNumber(value: number) {
+  return new Intl.NumberFormat(undefined, {
+    maximumFractionDigits: 1,
+    notation: value >= 1000 ? "compact" : "standard",
+  }).format(value);
+}
+
 function ProfileCard({
   onRemove,
   profile,
@@ -688,41 +1210,47 @@ function ProfileCard({
   );
 }
 
-function EmptyProfiles() {
-  return (
-    <div className="rounded-lg border border-dashed border-white/15 bg-white/[0.02] p-4 text-sm text-muted-foreground">
-      Add your first competitive programming handle to preview sync status here.
-    </div>
-  );
-}
-
 function PlatformProgress({
   entry,
-  totalSolved,
 }: {
   entry: PlatformSolved;
-  totalSolved: number;
 }) {
-  const percentage = totalSolved ? Math.round((entry.solved / totalSolved) * 100) : 0;
   const color = platformColors[entry.platform];
-  const secondaryColor = platformSecondaryColors[entry.platform];
+  const knownSolved = entry.easySolved + entry.mediumSolved + entry.hardSolved;
+  const unknownSolved = Math.max(entry.solved - knownSolved, 0);
+  const distributionTotal = Math.max(entry.solved, knownSolved, 1);
+  const segments = [
+    { label: "Easy", value: entry.easySolved, color: "#2fd9f4" },
+    { label: "Medium", value: entry.mediumSolved, color },
+    { label: "Hard", value: entry.hardSolved, color: "#ff6b6b" },
+    { label: "Unrated", value: unknownSolved, color: "rgba(255,255,255,0.18)" },
+  ].filter((segment) => segment.value > 0);
 
   return (
     <div>
       <div className="mb-2 flex items-center justify-between gap-3 text-sm">
         <span>{platformLabels[entry.platform]}</span>
         <span className="font-mono text-muted-foreground">
-          {entry.solved} solved · {percentage}%
+          {entry.solved} solved
         </span>
       </div>
-      <div className="h-2 overflow-hidden rounded-full bg-white/10">
-        <div
-          className="h-full rounded-full"
-          style={{
-            background: `linear-gradient(90deg, ${color}, ${secondaryColor})`,
-            width: `${percentage}%`,
-          }}
-        />
+      <div className="flex h-2 overflow-hidden rounded-full bg-white/10">
+        {segments.map((segment) => (
+          <div
+            className="h-full"
+            key={segment.label}
+            style={{
+              backgroundColor: segment.color,
+              width: `${(segment.value / distributionTotal) * 100}%`,
+            }}
+          />
+        ))}
+      </div>
+      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 font-mono text-[10px] uppercase text-muted-foreground">
+        <span>Easy {entry.easySolved}</span>
+        <span>Medium {entry.mediumSolved}</span>
+        <span>Hard {entry.hardSolved}</span>
+        {unknownSolved > 0 ? <span>Unrated {unknownSolved}</span> : null}
       </div>
     </div>
   );
@@ -777,6 +1305,66 @@ function Endpoint({ label, value }: { label: string; value: string }) {
   );
 }
 
+function currentRatingForPlatform(platform: Platform, dashboard: DashboardResponse) {
+  const platformSolved = dashboard.platformSolved.find((entry) => entry.platform === platform);
+  if (platformSolved?.currentRating != null) {
+    return platformSolved.currentRating;
+  }
+
+  const history = dashboard.ratingHistoryByPlatform[platform] ?? [];
+  if (history.length === 0) {
+    return null;
+  }
+
+  return history[history.length - 1].rating;
+}
+
+function maxRatingForPlatform(platform: Platform, dashboard: DashboardResponse) {
+  const history = dashboard.ratingHistoryByPlatform[platform] ?? [];
+  if (history.length === 0) {
+    return null;
+  }
+
+  return Math.max(...history.map((point) => point.rating));
+}
+
+function ratingTitleForPlatform(platform: Platform, rating: number | null) {
+  if (rating == null || rating <= 0) {
+    return "Unrated";
+  }
+
+  if (platform === "codechef") {
+    if (rating >= 2500) return "7 star";
+    if (rating >= 2200) return "6 star";
+    if (rating >= 2000) return "5 star";
+    if (rating >= 1800) return "4 star";
+    if (rating >= 1600) return "3 star";
+    if (rating >= 1400) return "2 star";
+    return "1 star";
+  }
+
+  if (platform === "codeforces") {
+    if (rating >= 3000) return "Legendary GM";
+    if (rating >= 2600) return "International GM";
+    if (rating >= 2400) return "Grandmaster";
+    if (rating >= 2300) return "International Master";
+    if (rating >= 2100) return "Master";
+    if (rating >= 1900) return "Candidate Master";
+    if (rating >= 1600) return "Expert";
+    if (rating >= 1400) return "Specialist";
+    if (rating >= 1200) return "Pupil";
+    return "Newbie";
+  }
+
+  if (rating >= 2200) {
+    return "Guardian";
+  }
+  if (rating >= 1850) {
+    return "Knight";
+  }
+  return "Contestant";
+}
+
 function formatLastSync(value: string | null) {
   if (!value) {
     return "Waiting for first sync";
@@ -791,6 +1379,18 @@ function formatDateTime(value: string) {
   }
 
   return new Date(value).toLocaleString();
+}
+
+function formatRatingLabel(point: RatingPoint) {
+  if (!point.ratedAt) {
+    return point.label;
+  }
+
+  return new Date(point.ratedAt).toLocaleDateString(undefined, {
+    day: "2-digit",
+    month: "short",
+    year: "2-digit",
+  });
 }
 
 function verdictTone(verdict: string) {

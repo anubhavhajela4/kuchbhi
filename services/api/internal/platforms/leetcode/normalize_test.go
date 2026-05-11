@@ -33,7 +33,13 @@ func TestNormalizeProfile(t *testing.T) {
 				},
 				"badges": [
 					{"displayName": "Annual Badge", "icon": "/badge.png"}
-				]
+				],
+				"userCalendar": {
+					"streak": 4,
+					"totalActiveDays": 512,
+					"activeYears": [2024, 2025, 2026],
+					"submissionCalendar": "{\"1700000000\": 2, \"1700086400\": 1}"
+				}
 			},
 			"userContestRanking": {
 				"attendedContestsCount": 3,
@@ -77,6 +83,10 @@ func TestNormalizeProfile(t *testing.T) {
 
 	if profile.ContestRanking == nil || profile.ContestRanking.AttendedContests != 3 {
 		t.Fatalf("unexpected contest ranking: %#v", profile.ContestRanking)
+	}
+
+	if profile.UserCalendar == nil || profile.UserCalendar.TotalActiveDays != 512 || profile.UserCalendar.Streak != 4 {
+		t.Fatalf("unexpected user calendar: %#v", profile.UserCalendar)
 	}
 
 	if len(profile.RecentSubmissions) != 1 || profile.RecentSubmissions[0].TitleSlug != "two-sum" {

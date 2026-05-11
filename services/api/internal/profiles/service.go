@@ -63,3 +63,25 @@ func (s *Service) UpdateCodeforcesProfile(ctx context.Context, userID string, ha
 func (s *Service) DeleteCodeforcesProfile(ctx context.Context, userID string) error {
 	return s.repository.DeleteCodeforcesProfile(ctx, userID)
 }
+
+func (s *Service) CreateCodeChefProfile(ctx context.Context, userID string, handle string) (*ConnectedProfile, error) {
+	handle = strings.TrimSpace(handle)
+	if handle == "" {
+		return nil, fmt.Errorf("codechef handle is required")
+	}
+
+	return s.repository.CreateCodeChefProfile(ctx, userID, handle)
+}
+
+func (s *Service) UpdateCodeChefProfile(ctx context.Context, userID string, handle string) (*ConnectedProfile, error) {
+	handle = strings.TrimSpace(handle)
+	if handle == "" {
+		return nil, fmt.Errorf("codechef handle is required")
+	}
+
+	return s.repository.UpdateCodeChefProfile(ctx, userID, handle)
+}
+
+func (s *Service) DeleteCodeChefProfile(ctx context.Context, userID string) error {
+	return s.repository.DeleteCodeChefProfile(ctx, userID)
+}

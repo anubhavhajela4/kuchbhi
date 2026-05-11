@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/anubhavhajela4/kuchbhi/services/api/internal/analysis"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/admin"
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/analysis"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/auth"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/config"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/dashboard"
@@ -73,6 +73,10 @@ func NewRouter(deps Dependencies) http.Handler {
 		r.Get("/me", handleCurrentUser(deps))
 		r.Get("/dashboard", handleDashboard(deps))
 		r.Get("/profiles", handleListProfiles(deps))
+		r.Post("/profiles/codechef", handleCreateCodeChefProfile(deps))
+		r.Patch("/profiles/codechef", handleUpdateCodeChefProfile(deps))
+		r.Delete("/profiles/codechef", handleDeleteCodeChefProfile(deps))
+		r.Post("/profiles/codechef/sync", handleSyncCodeChefProfile(deps))
 		r.Post("/profiles/codeforces", handleCreateCodeforcesProfile(deps))
 		r.Patch("/profiles/codeforces", handleUpdateCodeforcesProfile(deps))
 		r.Delete("/profiles/codeforces", handleDeleteCodeforcesProfile(deps))

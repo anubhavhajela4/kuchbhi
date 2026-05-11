@@ -59,7 +59,7 @@ export const emptyDashboard: DashboardResponse = {
   profiles: [],
   metrics: [
     { label: "Solved", value: "0", detail: "Sync a profile to load totals" },
-    { label: "Rating", value: "Unrated", detail: "Contest rating unavailable" },
+    { label: "Active days", value: "0", detail: "Unique active dates across all synced profiles" },
     { label: "30-day accepted", value: "0", detail: "Accepted submissions from sync" },
     { label: "Consistency", value: "0", detail: "Active days in the last 7 days" },
   ],
@@ -72,6 +72,7 @@ export const emptyDashboard: DashboardResponse = {
     items: [],
   },
   ratingHistory: [],
+  ratingHistoryByPlatform: {},
   activityTrend: [],
   platformSolved: [],
   topicRadar: [],

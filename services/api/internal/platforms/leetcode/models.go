@@ -17,6 +17,7 @@ type Profile struct {
 	Badges            []Badge
 	ContestRanking    *ContestRanking
 	ContestHistory    []ContestHistoryPoint
+	UserCalendar      *UserCalendar
 	RecentSubmissions []RecentSubmission
 	RawPayload        json.RawMessage
 }
@@ -43,6 +44,13 @@ type ContestRanking struct {
 	Rating           float64 `json:"rating"`
 	GlobalRanking    int     `json:"globalRanking"`
 	TopPercentage    float64 `json:"topPercentage"`
+}
+
+type UserCalendar struct {
+	Streak             int    `json:"streak"`
+	TotalActiveDays    int    `json:"totalActiveDays"`
+	ActiveYears        []int  `json:"activeYears"`
+	SubmissionCalendar string `json:"submissionCalendar"`
 }
 
 type ContestHistoryPoint struct {
@@ -95,6 +103,7 @@ type matchedUser struct {
 	LanguageProblemCount []languageProblemCount `json:"languageProblemCount"`
 	TagProblemCounts     tagProblemCounts       `json:"tagProblemCounts"`
 	Badges               []badgeRaw             `json:"badges"`
+	UserCalendar         *userCalendarRaw       `json:"userCalendar"`
 }
 
 type userProfile struct {
@@ -141,6 +150,13 @@ type userContestRanking struct {
 	Rating                float64 `json:"rating"`
 	GlobalRanking         int     `json:"globalRanking"`
 	TopPercentage         float64 `json:"topPercentage"`
+}
+
+type userCalendarRaw struct {
+	Streak             int    `json:"streak"`
+	TotalActiveDays    int    `json:"totalActiveDays"`
+	ActiveYears        []int  `json:"activeYears"`
+	SubmissionCalendar string `json:"submissionCalendar"`
 }
 
 type contestHistoryRaw struct {
