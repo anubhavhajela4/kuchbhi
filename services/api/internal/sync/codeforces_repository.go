@@ -479,10 +479,10 @@ func buildCodeforcesActivitySummary(profile *codeforces.Profile, now time.Time) 
 	tagDistribution := make(map[string]int)
 	recentDetails := make([]RecentProblemDetail, 0, min(len(profile.Submissions), 25))
 	difficultyDistribution := map[string]int{
-		"<=1200":   0,
+		"<=1200":    0,
 		"1201-1800": 0,
-		">1800":    0,
-		"Unknown":  0,
+		">1800":     0,
+		"Unknown":   0,
 	}
 
 	solvedProblems := make(map[string]struct{})

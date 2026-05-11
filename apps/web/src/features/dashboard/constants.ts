@@ -72,6 +72,7 @@ export const emptyDashboard: DashboardResponse = {
     items: [],
   },
   ratingHistory: [],
+  ratingHistoryByPlatform: {},
   activityTrend: [],
   platformSolved: [],
   topicRadar: [],

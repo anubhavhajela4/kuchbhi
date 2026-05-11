@@ -108,6 +108,7 @@ export type DashboardResponse = {
   weakTopics: TopicSignal[];
   todayPlan: DailyPlan;
   ratingHistory: RatingPoint[];
+  ratingHistoryByPlatform: Partial<Record<Platform, RatingPoint[]>>;
   activityTrend: ActivityPoint[];
   platformSolved: PlatformSolved[];
   topicRadar: TopicRadarPoint[];

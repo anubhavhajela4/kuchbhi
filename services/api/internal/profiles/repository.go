@@ -344,6 +344,143 @@ func (r *Repository) DeleteCodeforcesProfile(ctx context.Context, userID string)
 	return nil
 }
 
+func (r *Repository) CreateCodeChefProfile(ctx context.Context, userID string, handle string) (*ConnectedProfile, error) {
+	row := r.pool.QueryRow(ctx, `
+		INSERT INTO connected_profiles (
+			user_id,
+			platform,
+			handle,
+			status,
+			data_confidence
+		)
+		VALUES ($1, 'codechef', $2, 'pending', 'low')
+		RETURNING
+			id::text,
+			user_id::text,
+			platform::text,
+			handle,
+			status::text,
+			data_confidence::text,
+			last_synced_at,
+			last_error
+	`, userID, handle)
+
+	profile, err := scanConnectedProfile(row)
+	if err != nil {
+		if isUniqueViolation(err) {
+			return nil, ErrCodeChefProfileExists
+		}
+
+		return nil, fmt.Errorf("create codechef profile: %w", err)
+	}
+
+	return profile, nil
+}
+
+func (r *Repository) GetCodeChefProfile(ctx context.Context, userID string) (*ConnectedProfile, error) {
+	row := r.pool.QueryRow(ctx, `
+		SELECT
+			id::text,
+			user_id::text,
+			platform::text,
+			handle,
+			status::text,
+			data_confidence::text,
+			last_synced_at,
+			last_error
+		FROM connected_profiles
+		WHERE user_id = $1
+			AND platform = 'codechef'
+	`, userID)
+
+	profile, err := scanConnectedProfile(row)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrCodeChefProfileMissing
+		}
+
+		return nil, fmt.Errorf("get codechef profile: %w", err)
+	}
+
+	return profile, nil
+}
+
+func (r *Repository) UpdateCodeChefProfile(ctx context.Context, userID string, handle string) (*ConnectedProfile, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("begin codechef profile update: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	var profileID string
+	if err := tx.QueryRow(ctx, `
+		SELECT id::text
+		FROM connected_profiles
+		WHERE user_id = $1
+			AND platform = 'codechef'
+	`, userID).Scan(&profileID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrCodeChefProfileMissing
+		}
+
+		return nil, fmt.Errorf("find codechef profile for update: %w", err)
+	}
+
+	if err := clearProfileData(ctx, tx, profileID); err != nil {
+		return nil, err
+	}
+
+	row := tx.QueryRow(ctx, `
+		UPDATE connected_profiles
+		SET
+			handle = $2,
+			status = 'pending',
+			data_confidence = 'low',
+			last_synced_at = NULL,
+			last_error = NULL,
+			updated_at = now()
+		WHERE user_id = $1
+			AND platform = 'codechef'
+		RETURNING
+			id::text,
+			user_id::text,
+			platform::text,
+			handle,
+			status::text,
+			data_confidence::text,
+			last_synced_at,
+			last_error
+	`, userID, handle)
+
+	profile, err := scanConnectedProfile(row)
+	if err != nil {
+		return nil, fmt.Errorf("update codechef profile: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("commit codechef profile update: %w", err)
+	}
+
+	return profile, nil
+}
+
+func (r *Repository) DeleteCodeChefProfile(ctx context.Context, userID string) error {
+	tag, err := r.pool.Exec(ctx, `
+		DELETE FROM connected_profiles
+		WHERE user_id = $1
+			AND platform = 'codechef'
+	`, userID)
+	if err != nil {
+		return fmt.Errorf("delete codechef profile: %w", err)
+	}
+
+	if tag.RowsAffected() == 0 {
+		return ErrCodeChefProfileMissing
+	}
+
+	return nil
+}
+
 func (r *Repository) MarkProfileSyncing(ctx context.Context, profileID string) error {
 	_, err := r.pool.Exec(ctx, `
 		UPDATE connected_profiles

@@ -17,12 +17,12 @@ type Repository struct {
 }
 
 type platformStats struct {
-	Platform       string
-	TotalSolved    int
-	EasySolved     int
-	MediumSolved   int
-	HardSolved     int
-	TopicStats     []leetcode.TopicStat
+	Platform     string
+	TotalSolved  int
+	EasySolved   int
+	MediumSolved int
+	HardSolved   int
+	TopicStats   []leetcode.TopicStat
 }
 
 type platformActivity struct {

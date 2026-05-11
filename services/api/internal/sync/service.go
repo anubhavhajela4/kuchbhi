@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/platforms/codechef"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/platforms/codeforces"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/platforms/leetcode"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/profiles"
@@ -17,19 +18,25 @@ type CodeforcesClient interface {
 	FetchProfile(ctx context.Context, handle string) (*codeforces.Profile, error)
 }
 
+type CodeChefClient interface {
+	FetchProfile(ctx context.Context, handle string) (*codechef.Profile, error)
+}
+
 type Service struct {
 	profiles       *profiles.Repository
 	repository     *Repository
 	leetcodeClient LeetCodeClient
 	codeforces     CodeforcesClient
+	codechef       CodeChefClient
 }
 
-func NewService(profileRepository *profiles.Repository, repository *Repository, leetcodeClient LeetCodeClient, codeforcesClient CodeforcesClient) *Service {
+func NewService(profileRepository *profiles.Repository, repository *Repository, leetcodeClient LeetCodeClient, codeforcesClient CodeforcesClient, codechefClient CodeChefClient) *Service {
 	return &Service{
 		profiles:       profileRepository,
 		repository:     repository,
 		leetcodeClient: leetcodeClient,
 		codeforces:     codeforcesClient,
+		codechef:       codechefClient,
 	}
 }
 
@@ -77,4 +84,27 @@ func (s *Service) SyncCodeforcesProfile(ctx context.Context, userID string) (*Co
 	}
 
 	return s.repository.StoreCodeforcesSync(ctx, *profile, data)
+}
+
+func (s *Service) SyncCodeChefProfile(ctx context.Context, userID string) (*CodeChefSyncResult, error) {
+	profile, err := s.profiles.GetCodeChefProfile(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := s.profiles.MarkProfileSyncing(ctx, profile.ID); err != nil {
+		return nil, err
+	}
+
+	data, err := s.codechef.FetchProfile(ctx, profile.Handle)
+	if err != nil {
+		markErr := s.profiles.MarkProfileFailed(ctx, profile.ID, err.Error())
+		if markErr != nil {
+			return nil, errors.Join(err, markErr)
+		}
+
+		return nil, err
+	}
+
+	return s.repository.StoreCodeChefSync(ctx, *profile, data)
 }

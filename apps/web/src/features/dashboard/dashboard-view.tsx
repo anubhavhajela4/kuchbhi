@@ -25,11 +25,14 @@ import type {
   PlatformSolved,
   RatingPoint,
 } from "@/types/api";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+
+const ratingPlatforms = ["leetcode", "codeforces", "codechef"] satisfies Platform[];
 
 export function DashboardView() {
   const [platform, setPlatform] = useState<Platform>("leetcode");
   const [handle, setHandle] = useState("");
+  const [ratingPlatform, setRatingPlatform] = useState<Platform>("leetcode");
   const {
     dashboard,
     loading,
@@ -38,7 +41,7 @@ export function DashboardView() {
     saveProfile,
     setSyncMessage,
     submittingProfile,
-    syncProfile,
+    syncAllProfiles,
     syncingProfile,
     syncMessage,
   } = useDashboardData();
@@ -56,6 +59,22 @@ export function DashboardView() {
       ),
     [dashboard.platformSolved],
   );
+
+  const selectedRatingHistory =
+    dashboard.ratingHistoryByPlatform[ratingPlatform] ?? [];
+
+  useEffect(() => {
+    if (selectedRatingHistory.length > 0) {
+      return;
+    }
+
+    const firstPlatformWithRating = ratingPlatforms.find(
+      (option) => (dashboard.ratingHistoryByPlatform[option] ?? []).length > 0,
+    );
+    if (firstPlatformWithRating && firstPlatformWithRating !== ratingPlatform) {
+      setRatingPlatform(firstPlatformWithRating);
+    }
+  }, [dashboard.ratingHistoryByPlatform, ratingPlatform, selectedRatingHistory.length]);
 
   async function handleAddProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -161,12 +180,12 @@ export function DashboardView() {
             className="flex h-9 items-center gap-2 rounded-md border border-white/10 bg-white/[0.03] px-3 text-xs font-semibold text-primary"
             type="button"
             onClick={() => {
-              void syncProfile(platform);
+              void syncAllProfiles();
             }}
-            disabled={syncingProfile !== null}
+            disabled={syncingProfile !== null || profiles.length === 0}
           >
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            {syncingProfile === platform ? "Syncing" : `Sync ${platformLabels[platform].slice(0, 2).toUpperCase()}`}
+            {syncingProfile === "all" ? "Syncing all" : "Sync all"}
           </button>
         </div>
 
@@ -251,16 +270,25 @@ export function DashboardView() {
       <ChartPanel
         title="Rating trajectory"
         eyebrow="contest performance"
-        footer="Backend target: GET /dashboard.ratingHistory"
+        footer="Switches between backend rating histories for each platform."
       >
-        <RatingChart data={dashboard.ratingHistory} />
+        <RatingSwitcher
+          current={ratingPlatform}
+          histories={dashboard.ratingHistoryByPlatform}
+          onChange={setRatingPlatform}
+        />
+        <RatingChart
+          color={platformColors[ratingPlatform]}
+          data={selectedRatingHistory}
+          platform={ratingPlatform}
+        />
       </ChartPanel>
 
       <div className="space-y-6">
         <ChartPanel
           title="Practice rhythm"
-          eyebrow="weekly activity"
-          footer="Solved vs attempted preview."
+          eyebrow="cumulative weekly activity"
+          footer="Accepted vs submitted across all active profiles."
         >
           <ActivityBars data={dashboard.activityTrend} />
         </ChartPanel>
@@ -328,7 +356,7 @@ export function DashboardView() {
             >
               <div className="flex items-center justify-between gap-3">
                 <span className="rounded-full border border-white/10 px-2 py-1 font-mono text-[10px] uppercase text-muted-foreground">
-                  {activity.difficulty}
+                  {platformLabels[activity.platform]} · {activity.difficulty}
                 </span>
                 <span className={`font-mono text-[10px] uppercase ${verdictTone(activity.verdict)}`}>
                   {activity.verdict.replaceAll("_", " ")}
@@ -405,20 +433,70 @@ export function DashboardView() {
         <Endpoint label="Sync LC" value="POST /profiles/leetcode/sync" />
         <Endpoint label="Create CF" value="POST /profiles/codeforces" />
         <Endpoint label="Sync CF" value="POST /profiles/codeforces/sync" />
+        <Endpoint label="Create CC" value="POST /profiles/codechef" />
+        <Endpoint label="Sync CC" value="POST /profiles/codechef/sync" />
         <Endpoint label="Delete LC" value="DELETE /profiles/leetcode" />
         <Endpoint label="Delete CF" value="DELETE /profiles/codeforces" />
+        <Endpoint label="Delete CC" value="DELETE /profiles/codechef" />
       </dl>
     </details>
   </div>
 );
 }
 
-function RatingChart({ data }: { data: RatingPoint[] }) {
+function RatingSwitcher({
+  current,
+  histories,
+  onChange,
+}: {
+  current: Platform;
+  histories: Partial<Record<Platform, RatingPoint[]>>;
+  onChange: (platform: Platform) => void;
+}) {
+  return (
+    <div className="mb-3 grid grid-cols-3 gap-2">
+      {ratingPlatforms.map((option) => {
+        const hasData = (histories[option] ?? []).length > 0;
+        const selected = current === option;
+
+        return (
+          <button
+            className={`rounded-md border px-3 py-2 text-left transition ${
+              selected
+                ? "border-primary bg-primary/10 text-primary"
+                : "border-white/10 bg-white/[0.03] text-muted-foreground"
+            } ${hasData ? "" : "opacity-60"}`}
+            key={option}
+            onClick={() => onChange(option)}
+            type="button"
+          >
+            <span className="block font-mono text-[10px] uppercase">
+              {platformLabels[option]}
+            </span>
+            <span className="mt-1 block text-xs">
+              {hasData ? `${histories[option]?.length ?? 0} contests` : "No rating"}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function RatingChart({
+  color,
+  data,
+  platform,
+}: {
+  color: string;
+  data: RatingPoint[];
+  platform: Platform;
+}) {
   if (data.length === 0) {
     return (
       <EmptyChart
         label="No rating history yet"
-        detail="Connect a rated profile and sync contests to populate this chart."
+        detail={`Connect and sync a rated ${platformLabels[platform]} profile to populate this chart.`}
       />
     );
   }
@@ -446,8 +524,8 @@ function RatingChart({ data }: { data: RatingPoint[] }) {
         <title>Rating trajectory chart</title>
         <defs>
           <linearGradient id="nativeRatingGradient" x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor="#adc6ff" stopOpacity="0.38" />
-            <stop offset="100%" stopColor="#adc6ff" stopOpacity="0" />
+            <stop offset="0%" stopColor={color} stopOpacity="0.38" />
+            <stop offset="100%" stopColor={color} stopOpacity="0" />
           </linearGradient>
         </defs>
         <rect
@@ -483,7 +561,7 @@ function RatingChart({ data }: { data: RatingPoint[] }) {
           );
         })}
         <path d={areaPath} fill="url(#nativeRatingGradient)" />
-        <path d={linePath} fill="none" stroke="#adc6ff" strokeWidth="3" />
+        <path d={linePath} fill="none" stroke={color} strokeWidth="3" />
         {points.map((point, index) => (
           <g key={point.label}>
             <circle cx={point.x} cy={point.y} fill="#050505" r="5" stroke="#2fd9f4" strokeWidth="2" />
@@ -505,7 +583,7 @@ function RatingChart({ data }: { data: RatingPoint[] }) {
             ) : null}
           </g>
         ))}
-        <text fill="#adc6ff" fontSize="13" textAnchor="end" x={width - padding} y={points[points.length - 1].y - 14}>
+        <text fill={color} fontSize="13" textAnchor="end" x={width - padding} y={points[points.length - 1].y - 14}>
           {points[points.length - 1].rating}
         </text>
       </svg>

@@ -72,16 +72,17 @@ type CoachInsight struct {
 }
 
 type Response struct {
-	User           User                        `json:"user"`
-	Profiles       []profiles.ConnectedProfile `json:"profiles"`
-	Metrics        []Metric                    `json:"metrics"`
-	RecentActivity []RecentActivity            `json:"recentActivity"`
-	StrongTopics   []TopicSignal               `json:"strongTopics"`
-	WeakTopics     []TopicSignal               `json:"weakTopics"`
-	TodayPlan      DailyPlan                   `json:"todayPlan"`
-	RatingHistory  []RatingPoint               `json:"ratingHistory"`
-	ActivityTrend  []ActivityPoint             `json:"activityTrend"`
-	PlatformSolved []PlatformSolved            `json:"platformSolved"`
-	TopicRadar     []TopicRadarPoint           `json:"topicRadar"`
-	CoachInsight   CoachInsight                `json:"coachInsight"`
+	User                    User                        `json:"user"`
+	Profiles                []profiles.ConnectedProfile `json:"profiles"`
+	Metrics                 []Metric                    `json:"metrics"`
+	RecentActivity          []RecentActivity            `json:"recentActivity"`
+	StrongTopics            []TopicSignal               `json:"strongTopics"`
+	WeakTopics              []TopicSignal               `json:"weakTopics"`
+	TodayPlan               DailyPlan                   `json:"todayPlan"`
+	RatingHistory           []RatingPoint               `json:"ratingHistory"`
+	RatingHistoryByPlatform map[string][]RatingPoint    `json:"ratingHistoryByPlatform"`
+	ActivityTrend           []ActivityPoint             `json:"activityTrend"`
+	PlatformSolved          []PlatformSolved            `json:"platformSolved"`
+	TopicRadar              []TopicRadarPoint           `json:"topicRadar"`
+	CoachInsight            CoachInsight                `json:"coachInsight"`
 }

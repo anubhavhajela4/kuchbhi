@@ -31,6 +31,24 @@ type CodeforcesSyncResult struct {
 	Window30Days        ActivityWindow            `json:"window30Days"`
 }
 
+type CodeChefSyncResult struct {
+	Profile                 profiles.ConnectedProfile `json:"profile"`
+	TotalSolved             int                       `json:"totalSolved"`
+	EasySolved              int                       `json:"easySolved"`
+	MediumSolved            int                       `json:"mediumSolved"`
+	HardSolved              int                       `json:"hardSolved"`
+	ContestCount            int                       `json:"contestCount"`
+	TopicCount              int                       `json:"topicCount"`
+	LanguageCount           int                       `json:"languageCount"`
+	SolvedProblemsStored    int                       `json:"solvedProblemsStored"`
+	RecentSubmissionsStored int                       `json:"recentSubmissionsStored"`
+	RatingEventsStored      int                       `json:"ratingEventsStored"`
+	BadgesStored            int                       `json:"badgesStored"`
+	Window7Days             ActivityWindow            `json:"window7Days"`
+	Window30Days            ActivityWindow            `json:"window30Days"`
+	Warnings                []string                  `json:"warnings,omitempty"`
+}
+
 type ActivitySummary struct {
 	TopicDistribution      []TopicDistributionPoint `json:"topicDistribution"`
 	DifficultyDistribution map[string]int           `json:"difficultyDistribution"`

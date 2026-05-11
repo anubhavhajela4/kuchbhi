@@ -10,14 +10,15 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/anubhavhajela4/kuchbhi/services/api/internal/analysis"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/admin"
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/analysis"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/auth"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/bootstrap"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/config"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/dashboard"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/db"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/db/generated"
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/platforms/codechef"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/platforms/codeforces"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/platforms/leetcode"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/profiles"
@@ -75,8 +76,9 @@ func main() {
 
 	leetcodeClient := leetcode.NewClient(nil)
 	codeforcesClient := codeforces.NewClient(nil)
+	codechefClient := codechef.NewClient(nil)
 	syncRepository := profilesync.NewRepository(dbPool)
-	syncService := profilesync.NewService(profileRepository, syncRepository, leetcodeClient, codeforcesClient)
+	syncService := profilesync.NewService(profileRepository, syncRepository, leetcodeClient, codeforcesClient, codechefClient)
 
 	httpServer := &http.Server{
 		Addr: cfg.HTTPAddr,
