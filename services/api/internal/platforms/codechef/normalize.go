@@ -275,7 +275,7 @@ func extractBadges(raw string, text string) []Badge {
 }
 
 func extractActivityHeatmap(raw string) []ActivityDay {
-	for _, variable := range []string{"user_daily_submissions", "dailySubmissions", "heatmapData"} {
+	for _, variable := range []string{"userDailySubmissionsStats", "user_daily_submissions", "dailySubmissions", "heatmapData"} {
 		payload := extractJSONArrayAssignment(raw, variable)
 		if len(payload) == 0 {
 			continue
@@ -290,6 +290,7 @@ func extractActivityHeatmap(raw string) []ActivityDay {
 		for _, item := range items {
 			date := stringFromAny(firstPresent(item, "date", "day"))
 			count := intFromAny(firstPresent(item, "count", "value", "submissions"))
+			date = normalizeActivityDate(date)
 			if date == "" || count <= 0 {
 				continue
 			}
@@ -304,6 +305,22 @@ func extractActivityHeatmap(raw string) []ActivityDay {
 	}
 
 	return []ActivityDay{}
+}
+
+func normalizeActivityDate(value string) string {
+	value = cleanSpaces(value)
+	if value == "" {
+		return ""
+	}
+
+	for _, layout := range []string{"2006-01-02", "2006-1-2"} {
+		parsed, err := time.ParseInLocation(layout, value, time.UTC)
+		if err == nil {
+			return parsed.Format("2006-01-02")
+		}
+	}
+
+	return ""
 }
 
 func recentFromArray(items []any) []RecentSubmission {

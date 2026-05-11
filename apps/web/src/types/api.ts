@@ -48,6 +48,7 @@ export type RecentActivity = {
   verdict: "accepted" | "wrong_answer" | "time_limit" | "runtime_error";
   submittedAt: string;
   difficulty: string;
+  url: string;
 };
 
 export type TopicSignal = {

@@ -75,15 +75,20 @@ func (s *Service) Get(ctx context.Context, userID string) (*Response, error) {
 		ratingHistoryByPlatform[platform] = buildRatingHistory(ratingEvents)
 	}
 
-	return buildResponse(user, connectedProfiles, combinePlatformStats(statsByPlatform), activities, ratingHistoryByPlatform, platformSolved, overallActiveDays), nil
+	recentSubmissions, err := s.repository.ListRecentSubmissions(ctx, userID, 12)
+	if err != nil {
+		return nil, err
+	}
+
+	return buildResponse(user, connectedProfiles, combinePlatformStats(statsByPlatform), activities, ratingHistoryByPlatform, platformSolved, overallActiveDays, recentSubmissions), nil
 }
 
-func buildResponse(user User, connectedProfiles []profiles.ConnectedProfile, stats *platformStats, activities []*platformActivity, ratingHistoryByPlatform map[string][]RatingPoint, platformSolved []PlatformSolved, overallActiveDays int) *Response {
+func buildResponse(user User, connectedProfiles []profiles.ConnectedProfile, stats *platformStats, activities []*platformActivity, ratingHistoryByPlatform map[string][]RatingPoint, platformSolved []PlatformSolved, overallActiveDays int, recentSubmissions []recentSubmission) *Response {
 	return &Response{
 		User:                    user,
 		Profiles:                connectedProfiles,
 		Metrics:                 buildMetrics(stats, activities, overallActiveDays),
-		RecentActivity:          buildRecentActivity(activities),
+		RecentActivity:          buildRecentActivity(recentSubmissions, activities),
 		StrongTopics:            buildStrongTopics(stats),
 		WeakTopics:              buildWeakTopics(stats),
 		TodayPlan:               placeholderPlan(),
@@ -114,13 +119,30 @@ func buildMetrics(stats *platformStats, activities []*platformActivity, overallA
 
 	return []Metric{
 		{Label: "Solved", Value: fmt.Sprintf("%d", totalSolved), Detail: solvedDetail(totalSolved, easySolved, mediumSolved, hardSolved)},
-		{Label: "Active days", Value: fmt.Sprintf("%d", overallActiveDays), Detail: "Unique practice days across all synced history"},
+		{Label: "Active days", Value: fmt.Sprintf("%d", overallActiveDays), Detail: "Cumulative platform active days across synced profiles"},
 		{Label: "30-day accepted", Value: fmt.Sprintf("%d", window30Days.AcceptedSubmissions), Detail: "Accepted submissions across all active profiles"},
 		{Label: "Consistency", Value: fmt.Sprintf("%d/7", window7Days.ActiveDays), Detail: "Active days across all platforms in the last 7 days"},
 	}
 }
 
-func buildRecentActivity(activities []*platformActivity) []RecentActivity {
+func buildRecentActivity(submissions []recentSubmission, activities []*platformActivity) []RecentActivity {
+	if len(submissions) > 0 {
+		result := make([]RecentActivity, 0, len(submissions))
+		for _, submission := range submissions {
+			result = append(result, RecentActivity{
+				ID:          submission.ID,
+				Platform:    submission.Platform,
+				Title:       submission.Title,
+				Verdict:     normalizeVerdict(submission.Verdict),
+				SubmittedAt: submission.SubmittedAt.UTC().Format(time.RFC3339),
+				Difficulty:  dashboardDifficultyLabel(submission.Platform, submission.Difficulty),
+				URL:         submissionURL(submission),
+			})
+		}
+
+		return result
+	}
+
 	result := []RecentActivity{}
 	for _, activity := range activities {
 		for index, problem := range activity.RecentProblemDetails {
@@ -131,6 +153,7 @@ func buildRecentActivity(activities []*platformActivity) []RecentActivity {
 				Verdict:     normalizeVerdict(problem.StatusDisplay),
 				SubmittedAt: problem.SubmittedAt,
 				Difficulty:  valueOrFallback(problem.Difficulty, "Unknown"),
+				URL:         problemURL(activity.Platform, problem.TitleSlug),
 			})
 		}
 	}
@@ -144,6 +167,98 @@ func buildRecentActivity(activities []*platformActivity) []RecentActivity {
 	})
 
 	return result
+}
+
+func dashboardDifficultyLabel(platform string, difficulty int) string {
+	if difficulty <= 0 {
+		return "Unknown"
+	}
+
+	switch strings.ToLower(platform) {
+	case "leetcode":
+		switch difficulty {
+		case 1:
+			return "Easy"
+		case 2:
+			return "Medium"
+		case 3:
+			return "Hard"
+		default:
+			return "Unknown"
+		}
+	case "codechef":
+		if difficulty < 1100 {
+			return "Easy"
+		}
+		if difficulty > 1900 {
+			return "Hard"
+		}
+		return "Medium"
+	case "codeforces":
+		if difficulty <= 1200 {
+			return "Easy"
+		}
+		if difficulty <= 1800 {
+			return "Medium"
+		}
+		return "Hard"
+	default:
+		return "Unknown"
+	}
+}
+
+func submissionURL(submission recentSubmission) string {
+	switch strings.ToLower(submission.Platform) {
+	case "codeforces":
+		parts := strings.SplitN(submission.ProblemExternalID, "-", 2)
+		if len(parts) == 2 && parts[0] != "" && submission.SubmissionExternalID != "" {
+			return fmt.Sprintf("https://codeforces.com/contest/%s/submission/%s", parts[0], submission.SubmissionExternalID)
+		}
+	case "leetcode":
+		if submission.SubmissionExternalID != "" {
+			return "https://leetcode.com/submissions/detail/" + submission.SubmissionExternalID + "/"
+		}
+	case "codechef":
+		if isNumericString(submission.SubmissionExternalID) {
+			return "https://www.codechef.com/viewsolution/" + submission.SubmissionExternalID
+		}
+	}
+
+	return valueOrFallback(submission.ProblemURL, problemURL(submission.Platform, submission.ProblemExternalID))
+}
+
+func problemURL(platform string, externalID string) string {
+	externalID = strings.TrimSpace(externalID)
+	if externalID == "" {
+		return ""
+	}
+
+	switch strings.ToLower(platform) {
+	case "leetcode":
+		return "https://leetcode.com/problems/" + externalID + "/"
+	case "codechef":
+		return "https://www.codechef.com/problems/" + externalID
+	case "codeforces":
+		parts := strings.SplitN(externalID, "-", 2)
+		if len(parts) == 2 && parts[0] != "" && parts[1] != "" {
+			return fmt.Sprintf("https://codeforces.com/contest/%s/problem/%s", parts[0], parts[1])
+		}
+	}
+
+	return ""
+}
+
+func isNumericString(value string) bool {
+	if value == "" {
+		return false
+	}
+	for _, char := range value {
+		if char < '0' || char > '9' {
+			return false
+		}
+	}
+
+	return true
 }
 
 func buildStrongTopics(stats *platformStats) []TopicSignal {

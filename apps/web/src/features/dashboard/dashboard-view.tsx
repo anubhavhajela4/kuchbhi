@@ -225,6 +225,7 @@ export function DashboardView() {
           data={selectedRatingHistory}
           platform={ratingPlatform}
         />
+        <RecentSubmissionList activities={dashboard.recentActivity} />
       </ChartPanel>
 
       <div className="space-y-6">
@@ -278,47 +279,6 @@ export function DashboardView() {
           </div>
         </div>
       </div>
-    </section>
-
-    <section className="glass-panel rounded-xl p-4">
-      <div className="mb-4 flex items-end justify-between gap-3">
-        <div>
-          <p className="font-mono text-[11px] uppercase text-tertiary">
-            recent synced activity
-          </p>
-          <h2 className="mt-1 text-xl font-semibold">Latest synced submissions</h2>
-        </div>
-      </div>
-      {dashboard.recentActivity.length ? (
-        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-          {dashboard.recentActivity.slice(0, 6).map((activity) => (
-            <div
-              className="rounded-lg border border-white/10 bg-black/30 p-4"
-              key={activity.id}
-            >
-              <div className="flex items-center justify-between gap-3">
-                <span className="rounded-full border border-white/10 px-2 py-1 font-mono text-[10px] uppercase text-muted-foreground">
-                  {platformLabels[activity.platform]} · {activity.difficulty}
-                </span>
-                <span className={`font-mono text-[10px] uppercase ${verdictTone(activity.verdict)}`}>
-                  {activity.verdict.replaceAll("_", " ")}
-                </span>
-              </div>
-              <h3 className="mt-3 line-clamp-2 text-sm font-semibold">
-                {activity.title}
-              </h3>
-              <p className="mt-2 text-xs text-muted-foreground">
-                {formatDateTime(activity.submittedAt)}
-              </p>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <EmptyChart
-          label="No recent submissions yet"
-          detail="Recent submissions will appear here when returned during sync."
-        />
-      )}
     </section>
 
     <section>
@@ -570,6 +530,7 @@ function CurrentRatingCard({
   const solvedEntry = dashboard.platformSolved.find((entry) => entry.platform === profile.platform);
   const currentRating = currentRatingForPlatform(profile.platform, dashboard);
   const maxRating = solvedEntry?.maxRating ?? maxRatingForPlatform(profile.platform, dashboard);
+  const title = ratingTitleForPlatform(profile.platform, currentRating);
 
   return (
     <div
@@ -598,15 +559,62 @@ function CurrentRatingCard({
           </p>
         </div>
         <div className="rounded-md bg-white/[0.03] p-2">
-          <p className="font-mono uppercase text-muted-foreground">solved</p>
+          <p className="font-mono uppercase text-muted-foreground">title</p>
           <p className="mt-1 font-semibold" style={{ color }}>
-            {solvedEntry?.solved ?? 0}
+            {title}
           </p>
         </div>
       </div>
       <p className="mt-3 text-xs text-muted-foreground">
         {formatLastSync(profile.lastSyncedAt)}
       </p>
+    </div>
+  );
+}
+
+function RecentSubmissionList({ activities }: { activities: DashboardResponse["recentActivity"] }) {
+  return (
+    <div className="mt-3 border-t border-white/10 pt-3">
+      <div className="mb-3 flex items-end justify-between gap-3">
+        <div>
+          <p className="font-mono text-[11px] uppercase text-tertiary">
+            recent submissions
+          </p>
+          <h3 className="mt-1 text-sm font-semibold">Latest synced activity</h3>
+        </div>
+      </div>
+      {activities.length ? (
+        <div className="grid gap-2 md:grid-cols-2">
+          {activities.slice(0, 6).map((activity) => (
+            <a
+              className="group rounded-lg border border-white/10 bg-black/30 p-3 transition hover:border-primary/30 hover:bg-white/[0.04]"
+              href={activity.url || "#"}
+              key={activity.id}
+              rel="noreferrer"
+              target="_blank"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <span className="rounded-full border border-white/10 px-2 py-1 font-mono text-[10px] uppercase text-muted-foreground">
+                  {platformLabels[activity.platform]} · {activity.difficulty}
+                </span>
+                <span className={`font-mono text-[10px] uppercase ${verdictTone(activity.verdict)}`}>
+                  {activity.verdict.replaceAll("_", " ")}
+                </span>
+              </div>
+              <h4 className="mt-2 line-clamp-1 text-sm font-semibold transition group-hover:text-primary">
+                {activity.title}
+              </h4>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {formatDateTime(activity.submittedAt)}
+              </p>
+            </a>
+          ))}
+        </div>
+      ) : (
+        <div className="rounded-lg border border-dashed border-white/15 bg-white/[0.02] p-4 text-sm text-muted-foreground">
+          Recent submissions will appear here after sync.
+        </div>
+      )}
     </div>
   );
 }
@@ -1185,6 +1193,43 @@ function maxRatingForPlatform(platform: Platform, dashboard: DashboardResponse) 
   }
 
   return Math.max(...history.map((point) => point.rating));
+}
+
+function ratingTitleForPlatform(platform: Platform, rating: number | null) {
+  if (rating == null || rating <= 0) {
+    return "Unrated";
+  }
+
+  if (platform === "codechef") {
+    if (rating >= 2500) return "7 star";
+    if (rating >= 2200) return "6 star";
+    if (rating >= 2000) return "5 star";
+    if (rating >= 1800) return "4 star";
+    if (rating >= 1600) return "3 star";
+    if (rating >= 1400) return "2 star";
+    return "1 star";
+  }
+
+  if (platform === "codeforces") {
+    if (rating >= 3000) return "Legendary GM";
+    if (rating >= 2600) return "International GM";
+    if (rating >= 2400) return "Grandmaster";
+    if (rating >= 2300) return "International Master";
+    if (rating >= 2100) return "Master";
+    if (rating >= 1900) return "Candidate Master";
+    if (rating >= 1600) return "Expert";
+    if (rating >= 1400) return "Specialist";
+    if (rating >= 1200) return "Pupil";
+    return "Newbie";
+  }
+
+  if (rating >= 2200) {
+    return "Guardian";
+  }
+  if (rating >= 1850) {
+    return "Knight";
+  }
+  return "Contestant";
 }
 
 function formatLastSync(value: string | null) {

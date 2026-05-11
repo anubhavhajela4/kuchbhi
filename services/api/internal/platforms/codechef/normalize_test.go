@@ -85,6 +85,35 @@ func TestNormalizeProfilePage(t *testing.T) {
 	}
 }
 
+func TestNormalizeProfilePageCurrentHeatmapVariable(t *testing.T) {
+	payload := []byte(`
+		<html>
+			<body>
+				<h1>Alice Chef</h1>
+				<script>
+					var userDailySubmissionsStats = [
+						{"date":"2025-6-18","value":9},
+						{"date":"2025-11-6","value":6}
+					];
+				</script>
+				<h3>Total Problems Solved: 2</h3>
+			</body>
+		</html>
+	`)
+
+	profile, err := normalizeProfilePage("alice", payload)
+	if err != nil {
+		t.Fatalf("normalizeProfilePage returned error: %v", err)
+	}
+
+	if len(profile.ActivityHeatmap) != 2 {
+		t.Fatalf("ActivityHeatmap length = %d, want 2", len(profile.ActivityHeatmap))
+	}
+	if profile.ActivityHeatmap[0].Date != "2025-06-18" || profile.ActivityHeatmap[0].Count != 9 {
+		t.Fatalf("unexpected first heatmap day: %#v", profile.ActivityHeatmap[0])
+	}
+}
+
 func TestNormalizeRecentSubmissionsFromHTMLPayload(t *testing.T) {
 	payload := []byte(`{
 		"content": "<table><tr><td>2026-05-01 20:15:00</td><td><a href=\"/problems/ARRCHEF\">Array Chef</a></td><td>C++17</td><td>Accepted</td><td><a href=\"/viewsolution/12345\">view</a></td></tr></table>"

@@ -20,6 +20,7 @@ type RecentActivity struct {
 	Verdict     string `json:"verdict"`
 	SubmittedAt string `json:"submittedAt"`
 	Difficulty  string `json:"difficulty"`
+	URL         string `json:"url"`
 }
 
 type TopicSignal struct {
