@@ -152,7 +152,7 @@ func (r *Repository) UpdateLeetCodeProfile(ctx context.Context, userID string, h
 		return nil, fmt.Errorf("find leetcode profile for update: %w", err)
 	}
 
-	if err := clearLeetCodeProfileData(ctx, tx, profileID); err != nil {
+	if err := clearProfileData(ctx, tx, profileID); err != nil {
 		return nil, err
 	}
 
@@ -207,6 +207,143 @@ func (r *Repository) DeleteLeetCodeProfile(ctx context.Context, userID string) e
 	return nil
 }
 
+func (r *Repository) CreateCodeforcesProfile(ctx context.Context, userID string, handle string) (*ConnectedProfile, error) {
+	row := r.pool.QueryRow(ctx, `
+		INSERT INTO connected_profiles (
+			user_id,
+			platform,
+			handle,
+			status,
+			data_confidence
+		)
+		VALUES ($1, 'codeforces', $2, 'pending', 'low')
+		RETURNING
+			id::text,
+			user_id::text,
+			platform::text,
+			handle,
+			status::text,
+			data_confidence::text,
+			last_synced_at,
+			last_error
+	`, userID, handle)
+
+	profile, err := scanConnectedProfile(row)
+	if err != nil {
+		if isUniqueViolation(err) {
+			return nil, ErrCodeforcesProfileExists
+		}
+
+		return nil, fmt.Errorf("create codeforces profile: %w", err)
+	}
+
+	return profile, nil
+}
+
+func (r *Repository) GetCodeforcesProfile(ctx context.Context, userID string) (*ConnectedProfile, error) {
+	row := r.pool.QueryRow(ctx, `
+		SELECT
+			id::text,
+			user_id::text,
+			platform::text,
+			handle,
+			status::text,
+			data_confidence::text,
+			last_synced_at,
+			last_error
+		FROM connected_profiles
+		WHERE user_id = $1
+			AND platform = 'codeforces'
+	`, userID)
+
+	profile, err := scanConnectedProfile(row)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrCodeforcesProfileMissing
+		}
+
+		return nil, fmt.Errorf("get codeforces profile: %w", err)
+	}
+
+	return profile, nil
+}
+
+func (r *Repository) UpdateCodeforcesProfile(ctx context.Context, userID string, handle string) (*ConnectedProfile, error) {
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("begin codeforces profile update: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	var profileID string
+	if err := tx.QueryRow(ctx, `
+		SELECT id::text
+		FROM connected_profiles
+		WHERE user_id = $1
+			AND platform = 'codeforces'
+	`, userID).Scan(&profileID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrCodeforcesProfileMissing
+		}
+
+		return nil, fmt.Errorf("find codeforces profile for update: %w", err)
+	}
+
+	if err := clearProfileData(ctx, tx, profileID); err != nil {
+		return nil, err
+	}
+
+	row := tx.QueryRow(ctx, `
+		UPDATE connected_profiles
+		SET
+			handle = $2,
+			status = 'pending',
+			data_confidence = 'low',
+			last_synced_at = NULL,
+			last_error = NULL,
+			updated_at = now()
+		WHERE user_id = $1
+			AND platform = 'codeforces'
+		RETURNING
+			id::text,
+			user_id::text,
+			platform::text,
+			handle,
+			status::text,
+			data_confidence::text,
+			last_synced_at,
+			last_error
+	`, userID, handle)
+
+	profile, err := scanConnectedProfile(row)
+	if err != nil {
+		return nil, fmt.Errorf("update codeforces profile: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("commit codeforces profile update: %w", err)
+	}
+
+	return profile, nil
+}
+
+func (r *Repository) DeleteCodeforcesProfile(ctx context.Context, userID string) error {
+	tag, err := r.pool.Exec(ctx, `
+		DELETE FROM connected_profiles
+		WHERE user_id = $1
+			AND platform = 'codeforces'
+	`, userID)
+	if err != nil {
+		return fmt.Errorf("delete codeforces profile: %w", err)
+	}
+
+	if tag.RowsAffected() == 0 {
+		return ErrCodeforcesProfileMissing
+	}
+
+	return nil
+}
+
 func (r *Repository) MarkProfileSyncing(ctx context.Context, profileID string) error {
 	_, err := r.pool.Exec(ctx, `
 		UPDATE connected_profiles
@@ -243,7 +380,7 @@ type connectedProfileScanner interface {
 	Scan(dest ...any) error
 }
 
-func clearLeetCodeProfileData(ctx context.Context, tx pgx.Tx, profileID string) error {
+func clearProfileData(ctx context.Context, tx pgx.Tx, profileID string) error {
 	statements := []struct {
 		name  string
 		query string
@@ -272,7 +409,7 @@ func clearLeetCodeProfileData(ctx context.Context, tx pgx.Tx, profileID string) 
 
 	for _, statement := range statements {
 		if _, err := tx.Exec(ctx, statement.query, profileID); err != nil {
-			return fmt.Errorf("clear leetcode %s: %w", statement.name, err)
+			return fmt.Errorf("clear profile %s: %w", statement.name, err)
 		}
 	}
 
