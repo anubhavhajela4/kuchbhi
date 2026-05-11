@@ -38,8 +38,8 @@ export function DashboardView() {
     saveProfile,
     setSyncMessage,
     submittingProfile,
-    syncLeetCode,
-    syncingLeetCode,
+    syncProfile,
+    syncingProfile,
     syncMessage,
   } = useDashboardData();
 
@@ -160,11 +160,13 @@ export function DashboardView() {
           <button
             className="flex h-9 items-center gap-2 rounded-md border border-white/10 bg-white/[0.03] px-3 text-xs font-semibold text-primary"
             type="button"
-            onClick={syncLeetCode}
-            disabled={syncingLeetCode}
+            onClick={() => {
+              void syncProfile(platform);
+            }}
+            disabled={syncingProfile !== null}
           >
             <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-            {syncingLeetCode ? "Syncing" : "Sync LC"}
+            {syncingProfile === platform ? "Syncing" : `Sync ${platformLabels[platform].slice(0, 2).toUpperCase()}`}
           </button>
         </div>
 
@@ -192,11 +194,7 @@ export function DashboardView() {
                 key={option}
                 onClick={() => {
                   setPlatform(option);
-                  setSyncMessage(
-                    option === "leetcode"
-                      ? null
-                      : `${platformLabels[option]} will be connected after its backend API is ready.`,
-                  );
+                  setSyncMessage(null);
                 }}
                 type="button"
               >
@@ -218,7 +216,7 @@ export function DashboardView() {
                 className="focus-ring mt-2 h-10 w-full rounded-md border border-white/10 bg-black px-3 font-mono text-sm"
                 value={handle}
                 onChange={(event) => setHandle(event.target.value)}
-                placeholder={platform === "leetcode" ? "leetcode_handle" : "coming soon"}
+                placeholder={`${platform}_handle`}
                 required
               />
             </label>
@@ -405,7 +403,10 @@ export function DashboardView() {
         <Endpoint label="Profiles" value="GET /profiles" />
         <Endpoint label="Create LC" value="POST /profiles/leetcode" />
         <Endpoint label="Sync LC" value="POST /profiles/leetcode/sync" />
+        <Endpoint label="Create CF" value="POST /profiles/codeforces" />
+        <Endpoint label="Sync CF" value="POST /profiles/codeforces/sync" />
         <Endpoint label="Delete LC" value="DELETE /profiles/leetcode" />
+        <Endpoint label="Delete CF" value="DELETE /profiles/codeforces" />
       </dl>
     </details>
   </div>

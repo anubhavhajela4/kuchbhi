@@ -112,7 +112,7 @@ func (r *Repository) StoreCodeforcesSync(ctx context.Context, profile profiles.C
 		)
 		VALUES (
 			$1, $2, 'codeforces', $3, $4, NULL, $5, $6, $7, $8, $9,
-			$10, $11, '[]'::jsonb, $12, $13
+			$10, $11, $12, '[]'::jsonb, $13, $14
 		)
 		ON CONFLICT (connected_profile_id)
 		DO UPDATE SET
@@ -315,6 +315,63 @@ func storeCodeforcesSubmissions(ctx context.Context, tx pgx.Tx, profile profiles
 	stored := 0
 	problemIDs := make(map[string]string)
 
+	// Batch problem inserts
+	problemBatch := &pgx.Batch{}
+	problemOrder := make([]string, 0)
+	queuedProblems := make(map[string]struct{})
+
+	for _, submission := range data.Submissions {
+		externalID := submission.ProblemExternalID()
+		if externalID == "" {
+			continue
+		}
+
+		if _, queued := queuedProblems[externalID]; queued {
+			continue
+		}
+
+		queuedProblems[externalID] = struct{}{}
+		problemOrder = append(problemOrder, externalID)
+		problemURL := codeforcesProblemURL(submission.ContestID, submission.ProblemIndex)
+		problemBatch.Queue(`
+			INSERT INTO problems (
+				platform,
+				external_id,
+				title,
+				url,
+				difficulty,
+				tags
+			)
+			VALUES ('codeforces', $1, $2, $3, $4, $5)
+			ON CONFLICT (platform, external_id)
+			DO UPDATE SET
+				title = EXCLUDED.title,
+				url = EXCLUDED.url,
+				difficulty = EXCLUDED.difficulty,
+				tags = EXCLUDED.tags,
+				updated_at = now()
+			RETURNING id::text
+		`, externalID, submission.ProblemName, nullIfEmpty(problemURL), nullableInt(submission.ProblemRating), nonNilStringSlice(submission.Tags))
+	}
+
+	// Execute all problem inserts at once
+	if len(problemOrder) > 0 {
+		results := tx.SendBatch(ctx, problemBatch)
+		for _, externalID := range problemOrder {
+			var problemID string
+			if err := results.QueryRow().Scan(&problemID); err != nil {
+				_ = results.Close()
+				return stored, fmt.Errorf("upsert codeforces problem %q: %w", externalID, err)
+			}
+			problemIDs[externalID] = problemID
+		}
+		if err := results.Close(); err != nil {
+			return stored, fmt.Errorf("close codeforces problem batch: %w", err)
+		}
+	}
+
+	// Batch submission inserts
+	submissionBatch := &pgx.Batch{}
 	for _, submission := range data.Submissions {
 		externalID := submission.ProblemExternalID()
 		if externalID == "" {
@@ -323,35 +380,12 @@ func storeCodeforcesSubmissions(ctx context.Context, tx pgx.Tx, profile profiles
 
 		problemID, ok := problemIDs[externalID]
 		if !ok {
-			problemURL := codeforcesProblemURL(submission.ContestID, submission.ProblemIndex)
-			if err := tx.QueryRow(ctx, `
-				INSERT INTO problems (
-					platform,
-					external_id,
-					title,
-					url,
-					difficulty,
-					tags
-				)
-				VALUES ('codeforces', $1, $2, $3, $4, $5)
-				ON CONFLICT (platform, external_id)
-				DO UPDATE SET
-					title = EXCLUDED.title,
-					url = EXCLUDED.url,
-					difficulty = EXCLUDED.difficulty,
-					tags = EXCLUDED.tags,
-					updated_at = now()
-				RETURNING id::text
-			`, externalID, submission.ProblemName, nullIfEmpty(problemURL), nullableInt(submission.ProblemRating), submission.Tags).Scan(&problemID); err != nil {
-				return stored, fmt.Errorf("upsert codeforces problem %q: %w", externalID, err)
-			}
-
-			problemIDs[externalID] = problemID
+			continue
 		}
 
 		submittedAt := time.Unix(submission.CreationTimeSeconds, 0).UTC()
 		submissionExternalID := fmt.Sprintf("%d", submission.ID)
-		if _, err := tx.Exec(ctx, `
+		submissionBatch.Queue(`
 			INSERT INTO submissions (
 				user_id,
 				connected_profile_id,
@@ -369,11 +403,22 @@ func storeCodeforcesSubmissions(ctx context.Context, tx pgx.Tx, profile profiles
 				verdict = EXCLUDED.verdict,
 				language = EXCLUDED.language,
 				submitted_at = EXCLUDED.submitted_at
-		`, profile.UserID, profile.ID, problemID, submissionExternalID, submission.Verdict, nullIfEmpty(submission.ProgrammingLanguage), submittedAt); err != nil {
-			return stored, fmt.Errorf("upsert codeforces submission %q: %w", submissionExternalID, err)
-		}
+		`, profile.UserID, profile.ID, problemID, submissionExternalID, submission.Verdict, nullIfEmpty(submission.ProgrammingLanguage), submittedAt)
+	}
 
-		stored++
+	// Execute all submission inserts at once
+	if submissionBatch.Len() > 0 {
+		results := tx.SendBatch(ctx, submissionBatch)
+		for i := 0; i < submissionBatch.Len(); i++ {
+			if _, err := results.Exec(); err != nil {
+				_ = results.Close()
+				return stored, fmt.Errorf("upsert codeforces submission: %w", err)
+			}
+			stored++
+		}
+		if err := results.Close(); err != nil {
+			return stored, fmt.Errorf("close codeforces submission batch: %w", err)
+		}
 	}
 
 	return stored, nil
@@ -381,6 +426,8 @@ func storeCodeforcesSubmissions(ctx context.Context, tx pgx.Tx, profile profiles
 
 func storeCodeforcesRatingEvents(ctx context.Context, tx pgx.Tx, profile profiles.ConnectedProfile, history []codeforces.RatingChange) (int, error) {
 	stored := 0
+	batch := &pgx.Batch{}
+
 	for _, event := range history {
 		if event.ContestID <= 0 || event.RatingUpdateTimeSeconds <= 0 {
 			continue
@@ -388,7 +435,7 @@ func storeCodeforcesRatingEvents(ctx context.Context, tx pgx.Tx, profile profile
 
 		contestID := fmt.Sprintf("%d", event.ContestID)
 		ratedAt := time.Unix(event.RatingUpdateTimeSeconds, 0).UTC()
-		if _, err := tx.Exec(ctx, `
+		batch.Queue(`
 			INSERT INTO rating_events (
 				user_id,
 				connected_profile_id,
@@ -408,11 +455,21 @@ func storeCodeforcesRatingEvents(ctx context.Context, tx pgx.Tx, profile profile
 				old_rating = EXCLUDED.old_rating,
 				new_rating = EXCLUDED.new_rating,
 				rated_at = EXCLUDED.rated_at
-		`, profile.UserID, profile.ID, contestID, event.ContestName, event.Rank, nullableRating(event.OldRating), event.NewRating, ratedAt); err != nil {
-			return stored, fmt.Errorf("upsert codeforces rating event %q: %w", contestID, err)
-		}
+		`, profile.UserID, profile.ID, contestID, event.ContestName, event.Rank, nullableRating(event.OldRating), event.NewRating, ratedAt)
+	}
 
-		stored++
+	if batch.Len() > 0 {
+		results := tx.SendBatch(ctx, batch)
+		for i := 0; i < batch.Len(); i++ {
+			if _, err := results.Exec(); err != nil {
+				_ = results.Close()
+				return stored, fmt.Errorf("upsert codeforces rating event: %w", err)
+			}
+			stored++
+		}
+		if err := results.Close(); err != nil {
+			return stored, fmt.Errorf("close codeforces rating batch: %w", err)
+		}
 	}
 
 	return stored, nil
@@ -578,4 +635,11 @@ func slugifyTag(tag string) string {
 	normalized = strings.ReplaceAll(normalized, " ", "-")
 	normalized = strings.ReplaceAll(normalized, "/", "-")
 	return normalized
+}
+
+func nonNilStringSlice(values []string) []string {
+	if values == nil {
+		return []string{}
+	}
+	return values
 }
