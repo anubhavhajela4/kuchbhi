@@ -13,6 +13,7 @@ export type ConnectedProfile = {
 export type AuthUser = {
   id: string;
   email: string;
+  username: string;
 };
 
 export type LoginRequest = {
@@ -21,7 +22,7 @@ export type LoginRequest = {
 };
 
 export type RegisterRequest = {
-  name: string;
+  username: string;
   email: string;
   password: string;
 };

@@ -144,6 +144,7 @@ func handleListProfiles(deps Dependencies) http.HandlerFunc {
 
 func handleRegister(deps Dependencies) http.HandlerFunc {
 	type request struct {
+		Username string `json:"username"`
 		Email    string `json:"email"`
 		Password string `json:"password"`
 	}
@@ -153,7 +154,7 @@ func handleRegister(deps Dependencies) http.HandlerFunc {
 			respondError(w, http.StatusBadRequest, "invalid request body")
 			return
 		}
-		if err := deps.AuthService.Register(r.Context(), req.Email, req.Password); err != nil {
+		if err := deps.AuthService.Register(r.Context(), req.Username, req.Email, req.Password); err != nil {
 			if errors.Is(err, auth.ErrEmailAlreadyRegistered) {
 				respondError(w, http.StatusConflict, err.Error())
 				return

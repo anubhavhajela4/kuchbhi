@@ -9,6 +9,7 @@ const upsertUser = `
 INSERT INTO users (
   id,
   email,
+	username,
   password_hash,
   otp_code,
   otp_expires_at,
@@ -16,9 +17,10 @@ INSERT INTO users (
   google_id,
   is_verified
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 ON CONFLICT (email)
 DO UPDATE SET
+	username = COALESCE(EXCLUDED.username, users.username),
   password_hash = COALESCE(EXCLUDED.password_hash, users.password_hash),
   otp_code = COALESCE(EXCLUDED.otp_code, users.otp_code),
   otp_expires_at = COALESCE(EXCLUDED.otp_expires_at, users.otp_expires_at),
@@ -26,12 +28,13 @@ DO UPDATE SET
   google_id = COALESCE(EXCLUDED.google_id, users.google_id),
   is_verified = COALESCE(EXCLUDED.is_verified, users.is_verified),
   updated_at = now()
-RETURNING id, email, created_at, updated_at, password_hash, otp_code, otp_expires_at, is_verified, github_id, google_id
+RETURNING id, email, username, created_at, updated_at, password_hash, otp_code, otp_expires_at, is_verified, github_id, google_id
 `
 
 type UpsertUserParams struct {
 	ID           string
 	Email        string
+	Username     string
 	PasswordHash *string
 	OtpCode      *string
 	OtpExpiresAt *time.Time
@@ -44,6 +47,7 @@ func (q *Queries) UpsertUser(ctx context.Context, arg UpsertUserParams) (User, e
 	row := q.db.QueryRow(ctx, upsertUser,
 		arg.ID,
 		arg.Email,
+		arg.Username,
 		arg.PasswordHash,
 		arg.OtpCode,
 		arg.OtpExpiresAt,
@@ -55,6 +59,7 @@ func (q *Queries) UpsertUser(ctx context.Context, arg UpsertUserParams) (User, e
 	err := row.Scan(
 		&i.ID,
 		&i.Email,
+		&i.Username,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PasswordHash,
@@ -68,7 +73,7 @@ func (q *Queries) UpsertUser(ctx context.Context, arg UpsertUserParams) (User, e
 }
 
 const getUser = `
-SELECT id, email, created_at, updated_at, password_hash, otp_code, otp_expires_at, is_verified, github_id, google_id
+SELECT id, email, username, created_at, updated_at, password_hash, otp_code, otp_expires_at, is_verified, github_id, google_id
 FROM users
 WHERE id = $1
 `
@@ -79,6 +84,7 @@ func (q *Queries) GetUser(ctx context.Context, id string) (User, error) {
 	err := row.Scan(
 		&i.ID,
 		&i.Email,
+		&i.Username,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PasswordHash,
@@ -92,7 +98,7 @@ func (q *Queries) GetUser(ctx context.Context, id string) (User, error) {
 }
 
 const getUserByEmail = `
-SELECT id, email, created_at, updated_at, password_hash, otp_code, otp_expires_at, is_verified, github_id, google_id
+SELECT id, email, username, created_at, updated_at, password_hash, otp_code, otp_expires_at, is_verified, github_id, google_id
 FROM users
 WHERE email = $1
 `
@@ -103,6 +109,7 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 	err := row.Scan(
 		&i.ID,
 		&i.Email,
+		&i.Username,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PasswordHash,
@@ -138,7 +145,7 @@ func (q *Queries) VerifyUser(ctx context.Context, id string) error {
 }
 
 const getUserByGithubID = `
-SELECT id, email, created_at, updated_at, password_hash, otp_code, otp_expires_at, is_verified, github_id, google_id
+SELECT id, email, username, created_at, updated_at, password_hash, otp_code, otp_expires_at, is_verified, github_id, google_id
 FROM users
 WHERE github_id = $1
 `
@@ -149,6 +156,7 @@ func (q *Queries) GetUserByGithubID(ctx context.Context, githubID *string) (User
 	err := row.Scan(
 		&i.ID,
 		&i.Email,
+		&i.Username,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PasswordHash,
@@ -162,7 +170,7 @@ func (q *Queries) GetUserByGithubID(ctx context.Context, githubID *string) (User
 }
 
 const getUserByGoogleID = `
-SELECT id, email, created_at, updated_at, password_hash, otp_code, otp_expires_at, is_verified, github_id, google_id
+SELECT id, email, username, created_at, updated_at, password_hash, otp_code, otp_expires_at, is_verified, github_id, google_id
 FROM users
 WHERE google_id = $1
 `
@@ -173,6 +181,7 @@ func (q *Queries) GetUserByGoogleID(ctx context.Context, googleID *string) (User
 	err := row.Scan(
 		&i.ID,
 		&i.Email,
+		&i.Username,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PasswordHash,

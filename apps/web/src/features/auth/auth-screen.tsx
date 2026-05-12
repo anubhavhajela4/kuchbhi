@@ -57,6 +57,7 @@ export function AuthScreen({ mode: initialMode }: AuthScreenProps) {
   const router = useRouter();
   const [mode, setMode] = useState<AuthMode>(initialMode);
   const copy = modeCopy[mode];
+  const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [otp, setOtp] = useState("");
@@ -70,7 +71,7 @@ export function AuthScreen({ mode: initialMode }: AuthScreenProps) {
 
     try {
       if (mode === "register") {
-        await apiPost("/auth/register", { email, password });
+        await apiPost("/auth/register", { username, email, password });
         setMessage("OTP sent! Please check your email.");
         setMode("verify");
       } else if (mode === "verify") {
@@ -132,6 +133,13 @@ export function AuthScreen({ mode: initialMode }: AuthScreenProps) {
           )}
 
           <form className="mt-5 space-y-4" onSubmit={handleSubmit}>
+            {mode === "register" && (
+              <label className="block text-sm font-medium">
+                Username
+                <input className="focus-ring mt-2 h-11 w-full rounded-md border border-white/10 bg-black px-3 font-mono text-sm" type="text" value={username} onChange={(e) => setUsername(e.target.value)} required />
+              </label>
+            )}
+
             <label className="block text-sm font-medium">
               Email
               <input className="focus-ring mt-2 h-11 w-full rounded-md border border-white/10 bg-black px-3 font-mono text-sm" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
