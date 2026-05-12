@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -19,14 +20,19 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 }
 
 func (r *Repository) EnsureUser(ctx context.Context, userID string, email string) error {
+	username := strings.TrimSpace(strings.SplitN(strings.TrimSpace(email), "@", 2)[0])
+	if username == "" {
+		username = "user"
+	}
 	_, err := r.pool.Exec(ctx, `
-		INSERT INTO users (id, email)
-		VALUES ($1, $2)
+		INSERT INTO users (id, email, username)
+		VALUES ($1, $2, $3)
 		ON CONFLICT (id)
 		DO UPDATE SET
 			email = EXCLUDED.email,
+			username = COALESCE(NULLIF(users.username, ''), EXCLUDED.username),
 			updated_at = now()
-	`, userID, email)
+	`, userID, email, username)
 	if err != nil {
 		return fmt.Errorf("ensure user: %w", err)
 	}

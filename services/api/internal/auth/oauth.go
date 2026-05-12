@@ -95,9 +95,11 @@ func (s *OAuthService) HandleCallback(ctx context.Context, provider, code, state
 
 	if err != nil {
 		// Create new user with social identity
+		username := usernameFromEmail(email)
 		params := generated.UpsertUserParams{
 			ID:         uuid.New().String(),
 			Email:      email,
+			Username:   username,
 			IsVerified: true, // OAuth users are automatically verified
 		}
 		if provider == "github" {

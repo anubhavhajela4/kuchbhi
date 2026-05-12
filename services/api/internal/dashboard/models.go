@@ -3,8 +3,9 @@ package dashboard
 import "github.com/anubhavhajela4/kuchbhi/services/api/internal/profiles"
 
 type User struct {
-	ID    string `json:"id"`
-	Email string `json:"email"`
+	ID       string `json:"id"`
+	Email    string `json:"email"`
+	Username string `json:"username"`
 }
 
 type Metric struct {

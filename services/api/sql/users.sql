@@ -2,6 +2,7 @@
 INSERT INTO users (
   id,
   email,
+  username,
   password_hash,
   otp_code,
   otp_expires_at,
@@ -9,9 +10,10 @@ INSERT INTO users (
   google_id,
   is_verified
 )
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 ON CONFLICT (email)
 DO UPDATE SET
+  username = COALESCE(EXCLUDED.username, users.username),
   password_hash = COALESCE(EXCLUDED.password_hash, users.password_hash),
   otp_code = COALESCE(EXCLUDED.otp_code, users.otp_code),
   otp_expires_at = COALESCE(EXCLUDED.otp_expires_at, users.otp_expires_at),

@@ -64,10 +64,10 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 func (r *Repository) GetUser(ctx context.Context, userID string) (User, error) {
 	var user User
 	err := r.pool.QueryRow(ctx, `
-		SELECT id::text, email
+		SELECT id::text, email, username
 		FROM users
 		WHERE id = $1
-	`, userID).Scan(&user.ID, &user.Email)
+	`, userID).Scan(&user.ID, &user.Email, &user.Username)
 	if err != nil {
 		return user, fmt.Errorf("get dashboard user: %w", err)
 	}

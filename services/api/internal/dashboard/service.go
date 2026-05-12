@@ -373,7 +373,10 @@ func buildTopicRadar(stats *platformStats) []TopicRadarPoint {
 }
 
 func buildCoachInsight(user User, stats *platformStats, activities []*platformActivity) CoachInsight {
-	name := strings.Split(user.Email, "@")[0]
+	name := strings.TrimSpace(user.Username)
+	if name == "" {
+		name = strings.Split(user.Email, "@")[0]
+	}
 	focus := "Connect a profile"
 	summary := "Connect and sync a profile to populate live dashboard metrics."
 	action := "AI analysis and personalized recommendations are intentionally left for the upcoming analysis service."

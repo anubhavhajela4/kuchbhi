@@ -28,7 +28,8 @@ func NewService(queries *generated.Queries, provider *Provider, emailSender *Ema
 	}
 }
 
-func (s *Service) Register(ctx context.Context, email, password string) error {
+func (s *Service) Register(ctx context.Context, username, email, password string) error {
+	username = normalizeUsername(username, email)
 	email = strings.TrimSpace(email)
 	if email == "" || password == "" {
 		return errors.New("email and password are required")
@@ -51,6 +52,7 @@ func (s *Service) Register(ctx context.Context, email, password string) error {
 	_, err = s.queries.UpsertUser(ctx, generated.UpsertUserParams{
 		ID:           uuid.New().String(),
 		Email:        email,
+		Username:     username,
 		PasswordHash: &hash,
 		OtpCode:      &otp,
 		OtpExpiresAt: &expires,
