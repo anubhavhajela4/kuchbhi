@@ -8,14 +8,33 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
-const defaultBaseURL = "https://codeforces.com/api"
+const (
+	defaultBaseURL            = "https://codeforces.com/api"
+	defaultProblemsetCacheTTL = 24 * time.Hour
+	userStatusPageSize        = 10000
+)
 
 type Client struct {
-	baseURL    string
-	httpClient *http.Client
+	baseURL            string
+	httpClient         *http.Client
+	problemsetCacheTTL time.Duration
+	problemsetCacheMu  sync.Mutex
+	problemsetCache    *problemsetCacheEntry
+}
+
+type problemsetCacheEntry struct {
+	problems  []Problem
+	fetchedAt time.Time
+}
+
+type problemsetLookup struct {
+	problems   []Problem
+	fromCache  bool
+	fetchError string
 }
 
 func NewClient(httpClient *http.Client) *Client {
@@ -24,8 +43,9 @@ func NewClient(httpClient *http.Client) *Client {
 	}
 
 	return &Client{
-		baseURL:    defaultBaseURL,
-		httpClient: httpClient,
+		baseURL:            defaultBaseURL,
+		httpClient:         httpClient,
+		problemsetCacheTTL: defaultProblemsetCacheTTL,
 	}
 }
 
@@ -50,10 +70,8 @@ func (c *Client) FetchProfile(ctx context.Context, handle string) (*Profile, err
 		return nil, err
 	}
 
-	problems, problemsetPayload, err := c.fetchProblemset(ctx)
-	if err != nil {
-		return nil, err
-	}
+	problemset := c.fetchProblemset(ctx)
+	problems := problemset.problems
 
 	problemByExternalID := make(map[string]Problem, len(problems))
 	for _, problem := range problems {
@@ -94,12 +112,23 @@ func (c *Client) FetchProfile(ctx context.Context, handle string) (*Profile, err
 		normalizedSubmissions = append(normalizedSubmissions, normalized)
 	}
 
+	problemsetMeta, err := json.Marshal(map[string]any{
+		"problemCount":     len(problems),
+		"cacheTtlSeconds":  int(c.problemsetCacheTTL.Seconds()),
+		"fromCache":        problemset.fromCache,
+		"fetchError":       problemset.fetchError,
+		"storedInSnapshot": false,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("encode codeforces problemset metadata: %w", err)
+	}
+
 	rawPayload, err := json.Marshal(map[string]json.RawMessage{
-		"userInfo":    userPayload,
-		"userStatus":  statusPayload,
-		"userRating":  ratingPayload,
-		"problemset":  problemsetPayload,
-		"syncedAtUtc": json.RawMessage(fmt.Sprintf("\"%s\"", time.Now().UTC().Format(time.RFC3339))),
+		"userInfo":       userPayload,
+		"userStatus":     statusPayload,
+		"userRating":     ratingPayload,
+		"problemsetMeta": problemsetMeta,
+		"syncedAtUtc":    json.RawMessage(fmt.Sprintf("\"%s\"", time.Now().UTC().Format(time.RFC3339))),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("encode codeforces sync payload: %w", err)
@@ -139,21 +168,35 @@ func (c *Client) fetchUserInfo(ctx context.Context, handle string) (*userInfo, j
 }
 
 func (c *Client) fetchUserStatus(ctx context.Context, handle string) ([]userStatusSubmission, json.RawMessage, error) {
-	payload, err := c.doGET(ctx, "/user.status", map[string]string{
-		"handle": handle,
-		"from":   "1",
-		"count":  "10000",
-	})
+	allSubmissions := []userStatusSubmission{}
+
+	for from := 1; ; from += userStatusPageSize {
+		payload, err := c.doGET(ctx, "/user.status", map[string]string{
+			"handle": handle,
+			"from":   fmt.Sprintf("%d", from),
+			"count":  fmt.Sprintf("%d", userStatusPageSize),
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+
+		var submissions []userStatusSubmission
+		if err := json.Unmarshal(payload, &submissions); err != nil {
+			return nil, nil, fmt.Errorf("decode codeforces user.status: %w", err)
+		}
+
+		allSubmissions = append(allSubmissions, submissions...)
+		if len(submissions) < userStatusPageSize {
+			break
+		}
+	}
+
+	payload, err := json.Marshal(allSubmissions)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("encode codeforces user.status snapshot: %w", err)
 	}
 
-	var submissions []userStatusSubmission
-	if err := json.Unmarshal(payload, &submissions); err != nil {
-		return nil, nil, fmt.Errorf("decode codeforces user.status: %w", err)
-	}
-
-	return submissions, payload, nil
+	return allSubmissions, payload, nil
 }
 
 func (c *Client) fetchUserRating(ctx context.Context, handle string) ([]RatingChange, json.RawMessage, error) {
@@ -170,18 +213,53 @@ func (c *Client) fetchUserRating(ctx context.Context, handle string) ([]RatingCh
 	return history, payload, nil
 }
 
-func (c *Client) fetchProblemset(ctx context.Context) ([]Problem, json.RawMessage, error) {
+func (c *Client) fetchProblemset(ctx context.Context) problemsetLookup {
+	c.problemsetCacheMu.Lock()
+	defer c.problemsetCacheMu.Unlock()
+
+	if c.problemsetCache != nil && time.Since(c.problemsetCache.fetchedAt) < c.problemsetCacheTTL {
+		return problemsetLookup{
+			problems:  cloneProblems(c.problemsetCache.problems),
+			fromCache: true,
+		}
+	}
+
 	payload, err := c.doGET(ctx, "/problemset.problems", map[string]string{})
 	if err != nil {
-		return nil, nil, err
+		lookup := problemsetLookup{fetchError: err.Error()}
+		if c.problemsetCache != nil {
+			lookup.problems = cloneProblems(c.problemsetCache.problems)
+			lookup.fromCache = true
+		}
+		return lookup
 	}
 
 	var parsed problemsetResponse
 	if err := json.Unmarshal(payload, &parsed); err != nil {
-		return nil, nil, fmt.Errorf("decode codeforces problemset.problems: %w", err)
+		lookup := problemsetLookup{fetchError: fmt.Sprintf("decode codeforces problemset.problems: %v", err)}
+		if c.problemsetCache != nil {
+			lookup.problems = cloneProblems(c.problemsetCache.problems)
+			lookup.fromCache = true
+		}
+		return lookup
 	}
 
-	return parsed.Problems, payload, nil
+	c.problemsetCache = &problemsetCacheEntry{
+		problems:  cloneProblems(parsed.Problems),
+		fetchedAt: time.Now(),
+	}
+
+	return problemsetLookup{problems: cloneProblems(parsed.Problems)}
+}
+
+func cloneProblems(problems []Problem) []Problem {
+	cloned := make([]Problem, len(problems))
+	for index, problem := range problems {
+		cloned[index] = problem
+		cloned[index].Tags = append([]string(nil), problem.Tags...)
+	}
+
+	return cloned
 }
 
 func (c *Client) doGET(ctx context.Context, path string, query map[string]string) (json.RawMessage, error) {

@@ -47,6 +47,22 @@ func TestAddCodeChefHeatmapDatesFromCurrentProfilePage(t *testing.T) {
 	}
 }
 
+func TestAddCodeChefHeatmapDatesFromCompactPayload(t *testing.T) {
+	activeDates := map[string]struct{}{}
+	payload := []byte(`{
+		"activityHeatmap": [
+			{"date":"2025-06-18","count":9},
+			{"date":"2025-11-06","count":6}
+		]
+	}`)
+
+	addProfilePayloadActiveDates(activeDates, "codechef", payload)
+
+	if len(activeDates) != 2 {
+		t.Fatalf("active dates = %d, want 2: %#v", len(activeDates), activeDates)
+	}
+}
+
 func TestTotalUniqueActiveDaysDeduplicatesAcrossPlatforms(t *testing.T) {
 	activeDates := map[string]struct{}{}
 	addDashboardActiveDate(activeDates, "2026-05-01")

@@ -360,12 +360,11 @@ func buildTopicRadar(stats *platformStats) []TopicRadarPoint {
 	}
 
 	topics := sortedTopicStats(stats.TopicStats)
-	limit := min(len(topics), 6)
-	result := make([]TopicRadarPoint, 0, limit)
-	for _, topic := range topics[:limit] {
+	result := make([]TopicRadarPoint, 0, len(topics))
+	for _, topic := range topics {
 		result = append(result, TopicRadarPoint{
 			Topic: topic.Name,
-			Score: topicScore(topic.Solved, topics),
+			Score: topic.Solved,
 		})
 	}
 

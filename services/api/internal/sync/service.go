@@ -60,7 +60,17 @@ func (s *Service) SyncLeetCodeProfile(ctx context.Context, userID string) (*Leet
 		return nil, err
 	}
 
-	return s.repository.StoreLeetCodeSync(ctx, *profile, data)
+	result, err := s.repository.StoreLeetCodeSync(ctx, *profile, data)
+	if err != nil {
+		markErr := s.profiles.MarkProfileFailed(ctx, profile.ID, err.Error())
+		if markErr != nil {
+			return nil, errors.Join(err, markErr)
+		}
+
+		return nil, err
+	}
+
+	return result, nil
 }
 
 func (s *Service) SyncCodeforcesProfile(ctx context.Context, userID string) (*CodeforcesSyncResult, error) {
@@ -83,7 +93,17 @@ func (s *Service) SyncCodeforcesProfile(ctx context.Context, userID string) (*Co
 		return nil, err
 	}
 
-	return s.repository.StoreCodeforcesSync(ctx, *profile, data)
+	result, err := s.repository.StoreCodeforcesSync(ctx, *profile, data)
+	if err != nil {
+		markErr := s.profiles.MarkProfileFailed(ctx, profile.ID, err.Error())
+		if markErr != nil {
+			return nil, errors.Join(err, markErr)
+		}
+
+		return nil, err
+	}
+
+	return result, nil
 }
 
 func (s *Service) SyncCodeChefProfile(ctx context.Context, userID string) (*CodeChefSyncResult, error) {
@@ -106,5 +126,15 @@ func (s *Service) SyncCodeChefProfile(ctx context.Context, userID string) (*Code
 		return nil, err
 	}
 
-	return s.repository.StoreCodeChefSync(ctx, *profile, data)
+	result, err := s.repository.StoreCodeChefSync(ctx, *profile, data)
+	if err != nil {
+		markErr := s.profiles.MarkProfileFailed(ctx, profile.ID, err.Error())
+		if markErr != nil {
+			return nil, errors.Join(err, markErr)
+		}
+
+		return nil, err
+	}
+
+	return result, nil
 }

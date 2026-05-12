@@ -124,11 +124,16 @@ func (s *OAuthService) getUserInfo(ctx context.Context, provider string, client 
 			return "", "", err
 		}
 		defer resp.Body.Close()
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return "", "", fmt.Errorf("github user info request failed with status %d", resp.StatusCode)
+		}
 		var res struct {
 			ID    int    `json:"id"`
 			Email string `json:"email"`
 		}
-		json.NewDecoder(resp.Body).Decode(&res)
+		if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
+			return "", "", fmt.Errorf("decode github user info: %w", err)
+		}
 
 		email := res.Email
 		// GitHub users with private emails return null — fetch from /user/emails
@@ -136,12 +141,17 @@ func (s *OAuthService) getUserInfo(ctx context.Context, provider string, client 
 			emailResp, err := client.Get("https://api.github.com/user/emails")
 			if err == nil {
 				defer emailResp.Body.Close()
+				if emailResp.StatusCode < 200 || emailResp.StatusCode >= 300 {
+					return "", "", fmt.Errorf("github email request failed with status %d", emailResp.StatusCode)
+				}
 				var emails []struct {
 					Email    string `json:"email"`
 					Primary  bool   `json:"primary"`
 					Verified bool   `json:"verified"`
 				}
-				json.NewDecoder(emailResp.Body).Decode(&emails)
+				if err := json.NewDecoder(emailResp.Body).Decode(&emails); err != nil {
+					return "", "", fmt.Errorf("decode github emails: %w", err)
+				}
 				for _, e := range emails {
 					if e.Primary && e.Verified {
 						email = e.Email
@@ -150,19 +160,35 @@ func (s *OAuthService) getUserInfo(ctx context.Context, provider string, client 
 				}
 			}
 		}
+		if email == "" || res.ID == 0 {
+			return "", "", fmt.Errorf("github user info missing verified email or id")
+		}
 
 		return email, fmt.Sprintf("%d", res.ID), nil
-	} else {
-		resp, err := client.Get("https://www.googleapis.com/oauth2/v2/userinfo")
-		if err != nil {
-			return "", "", err
-		}
-		defer resp.Body.Close()
-		var res struct {
-			ID    string `json:"id"`
-			Email string `json:"email"`
-		}
-		json.NewDecoder(resp.Body).Decode(&res)
-		return res.Email, res.ID, nil
 	}
+
+	resp, err := client.Get("https://www.googleapis.com/oauth2/v2/userinfo")
+	if err != nil {
+		return "", "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", "", fmt.Errorf("google user info request failed with status %d", resp.StatusCode)
+	}
+	var res struct {
+		ID            string `json:"id"`
+		Email         string `json:"email"`
+		VerifiedEmail bool   `json:"verified_email"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
+		return "", "", fmt.Errorf("decode google user info: %w", err)
+	}
+	if res.Email == "" || res.ID == "" {
+		return "", "", fmt.Errorf("google user info missing email or id")
+	}
+	if !res.VerifiedEmail {
+		return "", "", fmt.Errorf("google user info email is not verified")
+	}
+
+	return res.Email, res.ID, nil
 }

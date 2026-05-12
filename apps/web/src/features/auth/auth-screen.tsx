@@ -82,6 +82,8 @@ export function AuthScreen({ mode: initialMode }: AuthScreenProps) {
         const res = await apiPost<{ token: string }>("/auth/login", { email, password });
         localStorage.setItem("auth_token", res.token);
         router.push("/dashboard");
+      } else if (mode === "forgot-password") {
+        setMessage("Password reset is not wired yet. Use sign in, register, or OAuth for now.");
       }
     } catch (err) {
       const error = err as Error;
@@ -145,7 +147,7 @@ export function AuthScreen({ mode: initialMode }: AuthScreenProps) {
               <input className="focus-ring mt-2 h-11 w-full rounded-md border border-white/10 bg-black px-3 font-mono text-sm" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
             </label>
 
-            {mode !== "verify" && (
+            {mode !== "verify" && mode !== "forgot-password" && (
               <label className="block text-sm font-medium">
                 Password
                 <input className="focus-ring mt-2 h-11 w-full rounded-md border border-white/10 bg-black px-3 font-mono text-sm" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />

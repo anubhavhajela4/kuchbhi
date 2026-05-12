@@ -338,7 +338,7 @@ func (r *Repository) CountOverallActiveDays(ctx context.Context, userID string) 
 	minimumKnownActiveDays := 0
 
 	submissionRows, err := r.pool.Query(ctx, `
-		SELECT submissions.platform::text, (submissions.submitted_at AT TIME ZONE 'UTC')::date::text
+		SELECT DISTINCT (submissions.submitted_at AT TIME ZONE 'UTC')::date::text
 		FROM submissions
 		INNER JOIN connected_profiles profiles
 			ON profiles.id = submissions.connected_profile_id
@@ -350,9 +350,8 @@ func (r *Repository) CountOverallActiveDays(ctx context.Context, userID string) 
 		return 0, fmt.Errorf("list submission active days: %w", err)
 	}
 	for submissionRows.Next() {
-		var platform string
 		var date string
-		if err := submissionRows.Scan(&platform, &date); err != nil {
+		if err := submissionRows.Scan(&date); err != nil {
 			submissionRows.Close()
 			return 0, fmt.Errorf("scan submission active day: %w", err)
 		}
@@ -365,7 +364,7 @@ func (r *Repository) CountOverallActiveDays(ctx context.Context, userID string) 
 	submissionRows.Close()
 
 	activityRows, err := r.pool.Query(ctx, `
-		SELECT activity.platform::text, activity.window_30_days
+		SELECT activity.window_30_days
 		FROM platform_activity_summaries activity
 		INNER JOIN connected_profiles profiles
 			ON profiles.id = activity.connected_profile_id
@@ -377,9 +376,8 @@ func (r *Repository) CountOverallActiveDays(ctx context.Context, userID string) 
 		return 0, fmt.Errorf("list activity windows: %w", err)
 	}
 	for activityRows.Next() {
-		var platform string
 		var payload []byte
-		if err := activityRows.Scan(&platform, &payload); err != nil {
+		if err := activityRows.Scan(&payload); err != nil {
 			activityRows.Close()
 			return 0, fmt.Errorf("scan activity window: %w", err)
 		}
@@ -392,13 +390,32 @@ func (r *Repository) CountOverallActiveDays(ctx context.Context, userID string) 
 	activityRows.Close()
 
 	profileRows, err := r.pool.Query(ctx, `
-		SELECT stats.platform::text, stats.profile_payload
+		SELECT
+			stats.platform::text,
+			CASE
+				WHEN stats.platform::text = 'leetcode' THEN jsonb_build_object(
+					'data',
+					jsonb_build_object(
+						'matchedUser',
+						jsonb_build_object(
+							'userCalendar',
+							stats.profile_payload #> '{data,matchedUser,userCalendar}'
+						)
+					)
+				)
+				WHEN stats.platform::text = 'codechef' THEN jsonb_build_object(
+					'activityHeatmap',
+					COALESCE(stats.profile_payload -> 'activityHeatmap', '[]'::jsonb)
+				)
+				ELSE '{}'::jsonb
+			END AS active_day_payload
 		FROM platform_profile_stats stats
 		INNER JOIN connected_profiles profiles
 			ON profiles.id = stats.connected_profile_id
 		WHERE stats.user_id = $1
 			AND profiles.user_id = $1
 			AND profiles.status = 'active'
+			AND stats.platform::text IN ('leetcode', 'codechef')
 	`, userID)
 	if err != nil {
 		return 0, fmt.Errorf("list activity profile payloads: %w", err)

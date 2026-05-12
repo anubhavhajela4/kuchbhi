@@ -55,6 +55,7 @@ export const emptyDashboard: DashboardResponse = {
   user: {
     id: "",
     email: "",
+    username: "",
   },
   profiles: [],
   metrics: [
