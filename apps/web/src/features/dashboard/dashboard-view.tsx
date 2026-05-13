@@ -474,13 +474,16 @@ function CurrentRatingsPanel({
 
       <div className="mt-4 flex gap-2">
         <button
-          className="flex h-10 flex-1 items-center justify-center gap-2 rounded-md bg-primary px-3 text-xs font-bold text-primary-foreground shadow-glow disabled:opacity-60"
+          className={`flex h-10 flex-1 items-center justify-center gap-2 rounded-md bg-primary px-3 text-xs font-bold text-primary-foreground shadow-glow disabled:opacity-60 transition-all duration-300 ${syncingProfile === "all" ? "animate-pulse" : ""}`}
           type="button"
           onClick={onSyncAll}
           disabled={syncingProfile !== null || profiles.length === 0}
         >
-          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-          {syncingProfile === "all" ? "Syncing all" : "Sync all"}
+          <RefreshCw
+            className={`h-3.5 w-3.5 transition-transform ${syncingProfile === "all" ? "animate-spin" : ""}`}
+            aria-hidden="true"
+          />
+          {syncingProfile === "all" ? "Syncing..." : "Sync all"}
         </button>
         <button
           className="flex h-10 flex-1 items-center justify-center gap-2 rounded-md border border-white/10 bg-white/[0.03] px-3 text-xs font-semibold text-primary"
