@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { type CSSProperties, useEffect, useState } from "react";
 
 // ---------------------------------------------------------------------------
 // Kinetic loader – inspired by the "LOADING Kinetic" Behance animation.
@@ -273,7 +273,7 @@ export function KineticLoader() {
           { top: 20, right: 20 },
           { bottom: 20, left: 20 },
           { bottom: 20, right: 20 },
-        ] as React.CSSProperties[]).map((pos, i) => (
+        ] as CSSProperties[]).map((pos, i) => (
           <svg
             aria-hidden
             key={i}
