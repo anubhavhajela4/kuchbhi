@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import type { FormEvent, ReactNode } from "react";
+import { KineticLoader } from "@/components/kinetic-loader";
 import {
   ArrowRight,
   CheckCircle2,
@@ -96,11 +97,7 @@ export function DashboardView() {
   }
 
   if (loading) {
-    return (
-      <div className="flex h-96 items-center justify-center font-mono text-primary">
-        Initializing coach engine...
-      </div>
-    );
+    return <KineticLoader />;
   }
 
   if (profiles.length === 0) {
@@ -1008,6 +1005,7 @@ const topicPieColors = [
 
 function TopicCoveragePie({ data }: { data: TopicRadarPoint[] }) {
   const topicSlices = buildTopicPieSlices(data);
+  const [hovered, setHovered] = useState<string | null>(null);
 
   if (topicSlices.length === 0) {
     return (
@@ -1023,6 +1021,8 @@ function TopicCoveragePie({ data }: { data: TopicRadarPoint[] }) {
   const circumference = 2 * Math.PI * radius;
   let offset = 0;
 
+  const hoveredSlice = hovered ? topicSlices.find((s) => s.label === hovered) : null;
+
   return (
     <div className="grid gap-4 lg:grid-cols-[220px_1fr] lg:items-center">
       <div className="relative mx-auto h-[220px] w-[220px]">
@@ -1031,7 +1031,9 @@ function TopicCoveragePie({ data }: { data: TopicRadarPoint[] }) {
           role="img"
           viewBox="0 0 220 220"
           aria-label="Topic coverage pie chart"
+          style={{ overflow: "visible" }}
         >
+          {/* Track ring */}
           <circle
             cx="110"
             cy="110"
@@ -1044,6 +1046,7 @@ function TopicCoveragePie({ data }: { data: TopicRadarPoint[] }) {
             const dashLength = (slice.value / total) * circumference;
             const dashOffset = offset;
             offset += dashLength;
+            const isHovered = hovered === slice.label;
 
             return (
               <circle
@@ -1056,7 +1059,17 @@ function TopicCoveragePie({ data }: { data: TopicRadarPoint[] }) {
                 strokeDasharray={`${dashLength} ${Math.max(circumference - dashLength, 0)}`}
                 strokeDashoffset={-dashOffset}
                 strokeLinecap="butt"
-                strokeWidth="34"
+                strokeWidth={isHovered ? 44 : hovered ? 28 : 34}
+                style={{
+                  transition: "stroke-width 0.2s ease, filter 0.2s ease, opacity 0.2s ease",
+                  filter: isHovered
+                    ? `drop-shadow(0 0 8px ${slice.color})`
+                    : "none",
+                  opacity: hovered && !isHovered ? 0.4 : 1,
+                  cursor: "pointer",
+                }}
+                onMouseEnter={() => setHovered(slice.label)}
+                onMouseLeave={() => setHovered(null)}
               >
                 <title>
                   {`${slice.label}: ${slice.value} solved (${formatTopicShare(slice.value, total)})`}
@@ -1065,37 +1078,86 @@ function TopicCoveragePie({ data }: { data: TopicRadarPoint[] }) {
             );
           })}
         </svg>
+
+        {/* Center label — swaps to hovered topic */}
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-          <span className="font-mono text-[10px] uppercase text-muted-foreground">
-            total
+          <span
+            className="font-mono text-[10px] uppercase"
+            style={{
+              color: hoveredSlice ? hoveredSlice.color : "hsl(var(--muted-foreground))",
+              transition: "color 0.2s ease",
+            }}
+          >
+            {hoveredSlice ? hoveredSlice.label : "total"}
           </span>
-          <span className="mt-1 text-3xl font-bold leading-none">
-            {formatCompactNumber(total)}
+          <span
+            className="mt-1 text-3xl font-bold leading-none"
+            style={{
+              color: hoveredSlice ? hoveredSlice.color : "inherit",
+              transition: "color 0.2s ease",
+            }}
+          >
+            {hoveredSlice
+              ? formatCompactNumber(hoveredSlice.value)
+              : formatCompactNumber(total)}
           </span>
-          <span className="mt-1 text-xs text-muted-foreground">tagged solves</span>
+          <span className="mt-1 text-xs text-muted-foreground">
+            {hoveredSlice
+              ? formatTopicShare(hoveredSlice.value, total)
+              : "tagged solves"}
+          </span>
         </div>
       </div>
 
+      {/* Legend */}
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
-        {topicSlices.map((slice) => (
-          <div
-            className="flex items-center justify-between gap-3 rounded-md border border-white/10 bg-white/[0.03] px-3 py-2"
-            key={slice.label}
-          >
-            <span className="flex min-w-0 items-center gap-2">
-              <span
-                className="h-2.5 w-2.5 shrink-0 rounded-full"
-                style={{ backgroundColor: slice.color }}
-              />
-              <span className="truncate text-sm font-medium capitalize">
-                {slice.label}
+        {topicSlices.map((slice) => {
+          const isHovered = hovered === slice.label;
+          return (
+            <div
+              className="flex items-center justify-between gap-3 rounded-md border px-3 py-2 cursor-pointer"
+              key={slice.label}
+              style={{
+                borderColor: isHovered ? `${slice.color}60` : "rgba(255,255,255,0.1)",
+                background: isHovered ? `${slice.color}12` : "rgba(255,255,255,0.03)",
+                transition: "border-color 0.2s ease, background 0.2s ease",
+              }}
+              onMouseEnter={() => setHovered(slice.label)}
+              onMouseLeave={() => setHovered(null)}
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                <span
+                  className="shrink-0 rounded-full"
+                  style={{
+                    backgroundColor: slice.color,
+                    width: isHovered ? 10 : 10,
+                    height: isHovered ? 10 : 10,
+                    boxShadow: isHovered ? `0 0 6px ${slice.color}` : "none",
+                    transition: "box-shadow 0.2s ease",
+                  }}
+                />
+                <span
+                  className="truncate text-sm font-medium capitalize"
+                  style={{
+                    color: isHovered ? slice.color : "inherit",
+                    transition: "color 0.2s ease",
+                  }}
+                >
+                  {slice.label}
+                </span>
               </span>
-            </span>
-            <span className="shrink-0 font-mono text-[11px] text-muted-foreground">
-              {slice.value} · {formatTopicShare(slice.value, total)}
-            </span>
-          </div>
-        ))}
+              <span
+                className="shrink-0 font-mono text-[11px]"
+                style={{
+                  color: isHovered ? slice.color : "hsl(var(--muted-foreground))",
+                  transition: "color 0.2s ease",
+                }}
+              >
+                {slice.value} · {formatTopicShare(slice.value, total)}
+              </span>
+            </div>
+          );
+        })}
       </div>
     </div>
   );
