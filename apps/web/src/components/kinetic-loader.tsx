@@ -417,7 +417,7 @@ export function KineticLoader() {
               marginBottom: 8,
             }}
           >
-            // DID YOU KNOW · {fact.tag}
+            {"// DID YOU KNOW · "}{fact.tag}
           </p>
           <p
             style={{
