@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import type { FormEvent, ReactNode } from "react";
+import { KineticLoader } from "@/components/kinetic-loader";
 import {
   ArrowRight,
   CheckCircle2,
@@ -96,11 +97,7 @@ export function DashboardView() {
   }
 
   if (loading) {
-    return (
-      <div className="flex h-96 items-center justify-center font-mono text-primary">
-        Initializing coach engine...
-      </div>
-    );
+    return <KineticLoader />;
   }
 
   if (profiles.length === 0) {
