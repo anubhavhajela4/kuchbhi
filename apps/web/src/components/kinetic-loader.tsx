@@ -417,7 +417,7 @@ export function KineticLoader() {
               marginBottom: 8,
             }}
           >
-            {"// DID YOU KNOW · "}{fact.tag}
+            {`// DID YOU KNOW · ${fact.tag}`}
           </p>
           <p
             style={{
@@ -448,7 +448,7 @@ export function KineticLoader() {
 function hudStyle(
   v: "top" | "bottom",
   h: "left" | "right",
-): React.CSSProperties {
+): CSSProperties {
   return {
     position: "absolute",
     [v]: 28,
