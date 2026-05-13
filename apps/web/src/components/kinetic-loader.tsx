@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { type CSSProperties, useEffect, useState } from "react";
 
 // ---------------------------------------------------------------------------
 // Kinetic loader – inspired by the "LOADING Kinetic" Behance animation.
-// Black bg · bold glitch-sliced LOADING text · HUD chrome · progress bar.
-// All animation is pure CSS keyframes injected once via a <style> tag.
+// · Main word cycles through 7-letter coding verbs with glitch slices
+// · Status line cycles through engine phases
+// · Coding fun-fact rotates below the progress bar
 // ---------------------------------------------------------------------------
 
 const CSS = `
@@ -43,24 +44,91 @@ const CSS = `
     from { transform: translateY(-100%); }
     to   { transform: translateY(200%); }
   }
-  @keyframes kl-fade-out {
-    0%   { opacity: 1; }
-    80%  { opacity: 1; }
-    100% { opacity: 0; }
+  @keyframes kl-fact-in {
+    from { opacity: 0; transform: translateY(6px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes kl-fact-out {
+    from { opacity: 1; transform: translateY(0); }
+    to   { opacity: 0; transform: translateY(-6px); }
   }
 `;
 
+// ── Data ────────────────────────────────────────────────────────────────────
+
+// All exactly 7 characters — keeps the glitch geometry consistent
+const HEADLINE_WORDS = [
+  "LOADING",
+  "PARSING",
+  "HACKING",
+  "SOLVING",
+  "RANKING",
+  "COMPILE",
+  "ANALYSE",
+  "RUNNING",
+] as const;
+
+const FUN_FACTS = [
+  {
+    tag: "HISTORY",
+    text: "The first 'computer bug' was a real one — a moth found inside a Harvard relay in 1947.",
+  },
+  {
+    tag: "CP · CODEFORCES",
+    text: "A Codeforces rating above 2400 puts you in the top 0.3 % of all competitive programmers worldwide.",
+  },
+  {
+    tag: "ALGORITHMS",
+    text: "Dijkstra invented his famous shortest-path algorithm in roughly 20 minutes — with no computer, just pen and paper.",
+  },
+  {
+    tag: "ETYMOLOGY",
+    text: "The word 'algorithm' comes from Al-Khwarizmi, a 9th-century Persian mathematician whose name was Latinised into 'algorismus'.",
+  },
+  {
+    tag: "CP · LEETCODE",
+    text: "Most FAANG engineers who ace interviews focus on the same ~150 LeetCode problems, not all 3 000+.",
+  },
+  {
+    tag: "PYTHON",
+    text: "Python is named after Monty Python's Flying Circus, not the snake. Guido van Rossum was a fan.",
+  },
+  {
+    tag: "COMPLEXITY",
+    text: "P vs NP is the biggest unsolved problem in CS. A $1 000 000 Millennium Prize awaits whoever cracks it.",
+  },
+  {
+    tag: "BUG CULTURE",
+    text: "'99 little bugs in the code… patch one down, compile around… 127 little bugs in the code.' — classic dev folklore.",
+  },
+  {
+    tag: "TURING",
+    text: "The Halting Problem — proved unsolvable by Alan Turing in 1936 — means no program can always tell if another program will run forever.",
+  },
+  {
+    tag: "CP · CODECHEF",
+    text: "CodeChef's Long Challenge contests run for 10 days, making them the most relaxed format in competitive programming.",
+  },
+];
+
+const STATUSES = [
+  "FETCHING_PROFILE_DATA",
+  "NORMALIZING_SUBMISSIONS",
+  "COMPUTING_TOPIC_WEIGHTS",
+  "BUILDING_RATING_GRAPH",
+  "RUNNING_ANALYSIS_ENGINE",
+  "GENERATING_DAILY_PLAN",
+  "READY",
+];
+
 const GLITCH_CHARS = "!<>-_\\/[]{}—=+*^?#ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
-function useGlitchText(target: string, active: boolean): string {
+// ── Hooks ───────────────────────────────────────────────────────────────────
+
+function useGlitchText(target: string): string {
   const [display, setDisplay] = useState(target);
 
   useEffect(() => {
-    if (!active) {
-      setDisplay(target);
-      return;
-    }
-
     let iteration = 0;
     const total = target.length * 3;
 
@@ -71,48 +139,86 @@ function useGlitchText(target: string, active: boolean): string {
           .map((char, i) => {
             if (i < Math.floor(iteration / 3)) return char;
             if (char === " ") return " ";
-            return GLITCH_CHARS[Math.floor(Math.random() * GLITCH_CHARS.length)];
+            return GLITCH_CHARS[Math.floor(Math.random() * GLITCH_CHARS.length)]!;
           })
           .join(""),
       );
-
       iteration++;
       if (iteration > total) clearInterval(id);
-    }, 40);
+    }, 38);
 
     return () => clearInterval(id);
-  }, [active, target]);
+  }, [target]);
 
   return display;
 }
 
-// Sub-label that ticks through chars like a status update
-function useCyclingStatus(): string {
-  const statuses = [
-    "FETCHING_PROFILE_DATA",
-    "NORMALIZING_SUBMISSIONS",
-    "COMPUTING_TOPIC_WEIGHTS",
-    "BUILDING_RATING_GRAPH",
-    "RUNNING_ANALYSIS_ENGINE",
-    "GENERATING_DAILY_PLAN",
-    "READY",
-  ];
+/** Cycles through an array at a fixed interval, returning [current, index]. */
+function useCycling<T>(items: readonly T[], intervalMs: number): T {
   const [idx, setIdx] = useState(0);
-
   useEffect(() => {
-    const id = setInterval(() => {
-      setIdx((prev) => (prev + 1) % statuses.length);
-    }, 520);
+    const id = setInterval(() => setIdx((p) => (p + 1) % items.length), intervalMs);
     return () => clearInterval(id);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  return statuses[idx]!;
+  }, [intervalMs]);
+  return items[idx]!;
 }
 
+/** Shuffles facts randomly — each fact appears once per full cycle before repeating. */
+function useFact() {
+  // Start with sequential order (deterministic on server + client → no hydration mismatch).
+  // Shuffle happens in useEffect which only runs on the client.
+  const [deck, setDeck] = useState<number[]>(FUN_FACTS.map((_, i) => i));
+  const [deckPos, setDeckPos] = useState(0);
+  const [phase, setPhase] = useState<"in" | "out">("in");
+
+  // Shuffle once on mount (client only)
+  useEffect(() => {
+    setDeck(shuffle(FUN_FACTS.map((_, i) => i)));
+  }, []);
+
+  const factIdx = deck[deckPos % deck.length]!;
+
+  useEffect(() => {
+    const showId = setTimeout(() => {
+      setPhase("out");
+      const swapId = setTimeout(() => {
+        setDeckPos((prev) => {
+          const next = prev + 1;
+          if (next >= deck.length) {
+            setDeck(shuffle(FUN_FACTS.map((_, i) => i)));
+            return 0;
+          }
+          return next;
+        });
+        setPhase("in");
+      }, 400);
+      return () => clearTimeout(swapId);
+    }, 4000);
+    return () => clearTimeout(showId);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [factIdx]);
+
+  return { fact: FUN_FACTS[factIdx]!, phase };
+}
+
+/** Fisher-Yates shuffle — returns a new shuffled array. */
+function shuffle<T>(arr: T[]): T[] {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j]!, a[i]!];
+  }
+  return a;
+}
+
+// ── Component ────────────────────────────────────────────────────────────────
+
 export function KineticLoader() {
-  const status = useCyclingStatus();
-  const glitchedStatus = useGlitchText(status, true);
+  const headline = useCycling(HEADLINE_WORDS, 2200);
+  const status   = useCycling(STATUSES, 520);
+  const glitchedStatus = useGlitchText(status);
+  const { fact, phase } = useFact();
 
   return (
     <>
@@ -130,33 +236,21 @@ export function KineticLoader() {
           alignItems: "center",
           justifyContent: "center",
           overflow: "hidden",
-          // Fade out handled via parent removing component; add a subtle entry
-          animation: "kl-fade-out 0.3s ease forwards",
-          animationPlayState: "paused", // controlled externally
         }}
       >
         {/* Scan-line sweep */}
-        <div
-          aria-hidden
-          style={{
-            position: "absolute",
-            inset: 0,
-            pointerEvents: "none",
-            overflow: "hidden",
-          }}
-        >
+        <div aria-hidden style={{ position: "absolute", inset: 0, pointerEvents: "none", overflow: "hidden" }}>
           <div
             style={{
               position: "absolute",
               left: 0,
               right: 0,
               height: "30%",
-              background:
-                "linear-gradient(180deg, transparent 0%, rgba(47,217,244,0.04) 50%, transparent 100%)",
+              background: "linear-gradient(180deg, transparent 0%, rgba(47,217,244,0.04) 50%, transparent 100%)",
               animation: "kl-scanline 2.4s linear infinite",
             }}
           />
-          {/* Noise grid overlay */}
+          {/* Horizontal noise grid */}
           <div
             style={{
               position: "absolute",
@@ -168,48 +262,18 @@ export function KineticLoader() {
         </div>
 
         {/* HUD — top-left */}
-        <span
-          aria-hidden
-          style={{
-            position: "absolute",
-            top: 28,
-            left: 32,
-            fontFamily: "monospace",
-            fontSize: 11,
-            letterSpacing: "0.18em",
-            color: "rgba(47,217,244,0.6)",
-            textTransform: "uppercase",
-          }}
-        >
-          [ FILE_01 ]
-        </span>
+        <span aria-hidden style={hudStyle("top", "left")}>[ FILE_01 ]</span>
 
         {/* HUD — top-right */}
-        <span
-          aria-hidden
-          style={{
-            position: "absolute",
-            top: 28,
-            right: 32,
-            fontFamily: "monospace",
-            fontSize: 11,
-            letterSpacing: "0.18em",
-            color: "rgba(47,217,244,0.6)",
-            textTransform: "uppercase",
-          }}
-        >
-          CPJ-2026·INIT
-        </span>
+        <span aria-hidden style={hudStyle("top", "right")}>CPJ-2026·INIT</span>
 
         {/* Corner crosshairs */}
-        {(
-          [
-            { top: 20, left: 20 },
-            { top: 20, right: 20 },
-            { bottom: 20, left: 20 },
-            { bottom: 20, right: 20 },
-          ] as React.CSSProperties[]
-        ).map((pos, i) => (
+        {([
+          { top: 20, left: 20 },
+          { top: 20, right: 20 },
+          { bottom: 20, left: 20 },
+          { bottom: 20, right: 20 },
+        ] as CSSProperties[]).map((pos, i) => (
           <svg
             aria-hidden
             key={i}
@@ -221,28 +285,16 @@ export function KineticLoader() {
               position: "absolute",
               ...pos,
               opacity: 0.3,
-              transform:
-                i === 1
-                  ? "rotate(90deg)"
-                  : i === 2
-                    ? "rotate(270deg)"
-                    : i === 3
-                      ? "rotate(180deg)"
-                      : "none",
+              transform: i === 1 ? "rotate(90deg)" : i === 2 ? "rotate(270deg)" : i === 3 ? "rotate(180deg)" : "none",
             }}
           >
             <path d="M0 5V0H5" stroke="#2FD9F4" strokeWidth="1.5" />
           </svg>
         ))}
 
-        {/* ── Main LOADING word mark ── */}
-        <div
-          style={{
-            position: "relative",
-            userSelect: "none",
-          }}
-        >
-          {/* Outline ghost layer (behind) */}
+        {/* ── Main glitch headline ── */}
+        <div style={{ position: "relative", userSelect: "none" }}>
+          {/* Outline ghost */}
           <div
             aria-hidden
             style={{
@@ -259,10 +311,10 @@ export function KineticLoader() {
               pointerEvents: "none",
             }}
           >
-            LOADING
+            {headline}
           </div>
 
-          {/* Base white text */}
+          {/* Base white word */}
           <div
             style={{
               fontFamily: "monospace",
@@ -273,9 +325,9 @@ export function KineticLoader() {
               position: "relative",
             }}
           >
-            LOADING
+            {headline}
 
-            {/* Glitch slice — layer A */}
+            {/* Glitch slice A — cyan */}
             <div
               aria-hidden
               style={{
@@ -286,10 +338,10 @@ export function KineticLoader() {
                 pointerEvents: "none",
               }}
             >
-              LOADING
+              {headline}
             </div>
 
-            {/* Glitch slice — layer B */}
+            {/* Glitch slice B — purple */}
             <div
               aria-hidden
               style={{
@@ -300,7 +352,7 @@ export function KineticLoader() {
                 pointerEvents: "none",
               }}
             >
-              LOADING
+              {headline}
             </div>
           </div>
         </div>
@@ -325,7 +377,7 @@ export function KineticLoader() {
         {/* Progress bar */}
         <div
           style={{
-            marginTop: 28,
+            marginTop: 24,
             width: "clamp(240px, 40vw, 400px)",
             height: 2,
             background: "rgba(255,255,255,0.08)",
@@ -336,47 +388,75 @@ export function KineticLoader() {
           <div
             style={{
               height: "100%",
-              background:
-                "linear-gradient(90deg, rgba(47,217,244,0.6), rgba(150,130,255,0.9))",
+              background: "linear-gradient(90deg, rgba(47,217,244,0.6), rgba(150,130,255,0.9))",
               animation: "kl-bar-fill 1.8s cubic-bezier(0.4,0,0.2,1) forwards",
               borderRadius: 2,
             }}
           />
         </div>
 
-        {/* HUD — bottom-left */}
-        <span
-          aria-hidden
+        {/* ── Fun fact card ── */}
+        <div
           style={{
-            position: "absolute",
-            bottom: 28,
-            left: 32,
-            fontFamily: "monospace",
-            fontSize: 11,
-            letterSpacing: "0.18em",
-            color: "rgba(255,255,255,0.3)",
-            textTransform: "uppercase",
+            marginTop: 32,
+            width: "clamp(280px, 46vw, 480px)",
+            border: "1px solid rgba(47,217,244,0.15)",
+            borderRadius: 6,
+            padding: "14px 18px",
+            background: "rgba(47,217,244,0.04)",
+            animation: phase === "in" ? "kl-fact-in 0.4s ease forwards" : "kl-fact-out 0.4s ease forwards",
           }}
         >
+          <p
+            style={{
+              fontFamily: "monospace",
+              fontSize: 9,
+              letterSpacing: "0.22em",
+              color: "rgba(47,217,244,0.7)",
+              textTransform: "uppercase",
+              marginBottom: 8,
+            }}
+          >
+            {`>> DID YOU KNOW · ${fact.tag}`}
+          </p>
+          <p
+            style={{
+              fontFamily: "monospace",
+              fontSize: 12,
+              lineHeight: 1.7,
+              color: "rgba(255,255,255,0.55)",
+            }}
+          >
+            {fact.text}
+          </p>
+        </div>
+
+        {/* HUD — bottom-left */}
+        <span aria-hidden style={{ ...hudStyle("bottom", "left"), color: "rgba(255,255,255,0.3)" }}>
           PLEASE WAIT...
         </span>
 
         {/* HUD — bottom-right */}
-        <span
-          aria-hidden
-          style={{
-            position: "absolute",
-            bottom: 28,
-            right: 32,
-            fontFamily: "monospace",
-            fontSize: 11,
-            letterSpacing: "0.18em",
-            color: "rgba(47,217,244,0.45)",
-          }}
-        >
-          SV0001A·CPJ
-        </span>
+        <span aria-hidden style={hudStyle("bottom", "right")}>SV0001A·CPJ</span>
       </div>
     </>
   );
+}
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+
+function hudStyle(
+  v: "top" | "bottom",
+  h: "left" | "right",
+): CSSProperties {
+  return {
+    position: "absolute",
+    [v]: 28,
+    [h]: 32,
+    fontFamily: "monospace",
+    fontSize: 11,
+    letterSpacing: "0.18em",
+    color: "rgba(47,217,244,0.6)",
+    textTransform: "uppercase",
+  };
 }
