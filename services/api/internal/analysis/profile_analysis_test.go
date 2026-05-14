@@ -55,6 +55,17 @@ func TestBuildProfileAnalysisUsesSyncedPlatformEvidence(t *testing.T) {
 			{Platform: "codeforces", NewRating: 1480, RatedAt: now.AddDate(0, 0, -45)},
 			{Platform: "codeforces", NewRating: 1540, RatedAt: now.AddDate(0, 0, -5)},
 		},
+		RecentProblems: []analysisRecentProblem{
+			{
+				Platform:    "codeforces",
+				Title:       "Graph Paths",
+				URL:         "https://codeforces.com/problemset/problem/1/A",
+				Verdict:     "OK",
+				SubmittedAt: now.Add(-2 * time.Hour),
+				Difficulty:  &currentRating,
+				Tags:        []string{"graphs"},
+			},
+		},
 	}
 
 	result := buildProfileAnalysis(data, now, "codeforces")
@@ -76,6 +87,18 @@ func TestBuildProfileAnalysisUsesSyncedPlatformEvidence(t *testing.T) {
 	}
 	if result.Velocity.AcceptedPerActiveDay30 == 0 {
 		t.Fatal("expected velocity metrics from activity window")
+	}
+	if result.Benchmark.CoreCoverage == 0 || len(result.Benchmark.Topics) == 0 {
+		t.Fatalf("expected benchmark coverage, got %#v", result.Benchmark)
+	}
+	if len(result.FocusPlan.Days) != 7 {
+		t.Fatalf("expected 7 day focus plan, got %#v", result.FocusPlan.Days)
+	}
+	if len(result.Evidence.Items) == 0 {
+		t.Fatal("expected evidence drilldown items")
+	}
+	if result.QuestionQuality.Score == 0 || len(result.QuestionQuality.Items) != 1 {
+		t.Fatalf("expected recent question quality scoring, got %#v", result.QuestionQuality)
 	}
 }
 

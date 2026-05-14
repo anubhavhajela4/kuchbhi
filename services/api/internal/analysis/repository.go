@@ -20,8 +20,10 @@ func NewRepository(pool *pgxpool.Pool) *Repository {
 }
 
 type profileAnalysisData struct {
-	Platforms []platformAnalysisData
-	Ratings   []analysisRatingEvent
+	Platforms      []platformAnalysisData
+	Ratings        []analysisRatingEvent
+	RecentProblems []analysisRecentProblem
+	Snapshots      []analysisSnapshot
 }
 
 type platformAnalysisData struct {
@@ -60,6 +62,28 @@ type analysisRatingEvent struct {
 	RatedAt   time.Time
 }
 
+type analysisRecentProblem struct {
+	Platform    string
+	Title       string
+	ExternalID  string
+	URL         string
+	Verdict     string
+	SubmittedAt time.Time
+	Difficulty  *int
+	Tags        []string
+}
+
+type analysisSnapshot struct {
+	CreatedAt  time.Time
+	WeakTopics []snapshotTopicSignal
+}
+
+type snapshotTopicSignal struct {
+	Topic    string
+	Score    int
+	HasScore bool
+}
+
 func (r *Repository) LoadProfileAnalysisData(ctx context.Context, userID string) (*profileAnalysisData, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT
@@ -91,7 +115,12 @@ func (r *Repository) LoadProfileAnalysisData(ctx context.Context, userID string)
 	}
 	defer rows.Close()
 
-	data := &profileAnalysisData{Platforms: []platformAnalysisData{}, Ratings: []analysisRatingEvent{}}
+	data := &profileAnalysisData{
+		Platforms:      []platformAnalysisData{},
+		Ratings:        []analysisRatingEvent{},
+		RecentProblems: []analysisRecentProblem{},
+		Snapshots:      []analysisSnapshot{},
+	}
 	for rows.Next() {
 		var item platformAnalysisData
 		var topicStatsBytes []byte
@@ -160,7 +189,108 @@ func (r *Repository) LoadProfileAnalysisData(ctx context.Context, userID string)
 		return nil, fmt.Errorf("iterate analysis rating rows: %w", err)
 	}
 
+	recentProblems, err := r.loadRecentProblems(ctx, userID, 25)
+	if err != nil {
+		return nil, err
+	}
+	data.RecentProblems = recentProblems
+
+	snapshots, err := r.loadAnalysisSnapshots(ctx, userID, 5)
+	if err != nil {
+		return nil, err
+	}
+	data.Snapshots = snapshots
+
 	return data, nil
+}
+
+func (r *Repository) loadRecentProblems(ctx context.Context, userID string, limit int) ([]analysisRecentProblem, error) {
+	if limit <= 0 {
+		limit = 25
+	}
+
+	rows, err := r.pool.Query(ctx, `
+		SELECT
+			submissions.platform::text,
+			COALESCE(problems.title, submissions.external_id),
+			COALESCE(problems.external_id, submissions.external_id),
+			COALESCE(problems.url, ''),
+			submissions.verdict,
+			submissions.submitted_at,
+			problems.difficulty,
+			COALESCE(problems.tags, '{}'::text[])
+		FROM submissions
+		INNER JOIN connected_profiles profiles
+			ON profiles.id = submissions.connected_profile_id
+		LEFT JOIN problems
+			ON problems.id = submissions.problem_id
+		WHERE submissions.user_id = $1
+			AND profiles.user_id = $1
+			AND profiles.status = 'active'
+		ORDER BY submissions.submitted_at DESC
+		LIMIT $2
+	`, userID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("load analysis recent problems: %w", err)
+	}
+	defer rows.Close()
+
+	result := []analysisRecentProblem{}
+	for rows.Next() {
+		var item analysisRecentProblem
+		if err := rows.Scan(
+			&item.Platform,
+			&item.Title,
+			&item.ExternalID,
+			&item.URL,
+			&item.Verdict,
+			&item.SubmittedAt,
+			&item.Difficulty,
+			&item.Tags,
+		); err != nil {
+			return nil, fmt.Errorf("scan analysis recent problem: %w", err)
+		}
+		result = append(result, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate analysis recent problems: %w", err)
+	}
+
+	return result, nil
+}
+
+func (r *Repository) loadAnalysisSnapshots(ctx context.Context, userID string, limit int) ([]analysisSnapshot, error) {
+	if limit <= 0 {
+		limit = 5
+	}
+
+	rows, err := r.pool.Query(ctx, `
+		SELECT weak_topics, created_at
+		FROM analysis_snapshots
+		WHERE user_id = $1
+		ORDER BY created_at DESC
+		LIMIT $2
+	`, userID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("load analysis snapshots: %w", err)
+	}
+	defer rows.Close()
+
+	result := []analysisSnapshot{}
+	for rows.Next() {
+		var weakTopicsBytes []byte
+		var item analysisSnapshot
+		if err := rows.Scan(&weakTopicsBytes, &item.CreatedAt); err != nil {
+			return nil, fmt.Errorf("scan analysis snapshot: %w", err)
+		}
+		item.WeakTopics = decodeSnapshotTopicSignals(weakTopicsBytes)
+		result = append(result, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate analysis snapshots: %w", err)
+	}
+
+	return result, nil
 }
 
 func decodeAnalysisTopicStats(payload []byte) []analysisTopicStat {
@@ -212,6 +342,35 @@ func decodeActivityWindow(payload []byte) profilesync.ActivityWindow {
 	var decoded profilesync.ActivityWindow
 	_ = json.Unmarshal(payload, &decoded)
 	return decoded
+}
+
+func decodeSnapshotTopicSignals(payload []byte) []snapshotTopicSignal {
+	var names []string
+	if err := json.Unmarshal(payload, &names); err == nil {
+		result := make([]snapshotTopicSignal, 0, len(names))
+		for _, name := range names {
+			name = strings.TrimSpace(name)
+			if name == "" {
+				continue
+			}
+			result = append(result, snapshotTopicSignal{Topic: name})
+		}
+		return result
+	}
+
+	var details []TopicSignalDetail
+	if err := json.Unmarshal(payload, &details); err == nil {
+		result := make([]snapshotTopicSignal, 0, len(details))
+		for _, detail := range details {
+			if strings.TrimSpace(detail.Topic) == "" {
+				continue
+			}
+			result = append(result, snapshotTopicSignal{Topic: detail.Topic, Score: detail.Score, HasScore: true})
+		}
+		return result
+	}
+
+	return []snapshotTopicSignal{}
 }
 
 func firstJSONInt(values map[string]json.RawMessage, keys ...string) *int {

@@ -6,9 +6,14 @@ import {
   ArrowLeft,
   BarChart3,
   Brain,
+  CalendarDays,
   CheckCircle2,
+  ClipboardList,
   Gauge,
+  GitCompare,
   LineChart,
+  SearchCheck,
+  ShieldCheck,
   Target,
 } from "lucide-react";
 
@@ -17,10 +22,16 @@ import { platformColors, platformLabels } from "@/features/dashboard/constants";
 import { apiGet } from "@/lib/api";
 import type {
   AnalysisRecommendation,
+  BenchmarkAnalysis,
+  EvidenceAnalysis,
+  FocusPlan,
   PlatformAnalysis,
   ProfileAnalysisResponse,
+  QuestionQualityAnalysis,
   SkillScore,
+  SplitComparison,
   TopicSignalDetail,
+  WeaknessTrend,
 } from "@/types/api";
 
 type AnalysisMode = "all" | "leetcode" | "codeforces";
@@ -127,6 +138,11 @@ export function AnalysisView() {
           <MetricCard label="Speed" value={`${analysis.overview.solveVelocity30}/day`} detail={`${analysis.overview.submissionVelocity} submissions/day`} />
         </div>
 
+        <div className="grid gap-6 xl:grid-cols-[1fr_0.95fr]">
+          <BenchmarkPanel benchmark={analysis.benchmark} />
+          <FocusPlanPanel plan={analysis.focusPlan} />
+        </div>
+
         <div className="grid gap-6 xl:grid-cols-[0.95fr_1.05fr]">
           <div className="glass-panel rounded-xl p-5">
             <SectionHeader
@@ -200,6 +216,16 @@ export function AnalysisView() {
           <TopicPanel title="Strengths" topics={analysis.topicAnalysis.strong} tone="strong" />
           <TopicPanel title="Weak signals" topics={analysis.topicAnalysis.weak} tone="weak" />
           <TopicPanel title="Core gaps" topics={analysis.topicAnalysis.gaps} tone="gap" />
+        </div>
+
+        <div className="grid gap-6 xl:grid-cols-[1fr_0.9fr]">
+          <EvidencePanel evidence={analysis.evidence} />
+          <QuestionQualityPanel quality={analysis.questionQuality} />
+        </div>
+
+        <div className="grid gap-6 xl:grid-cols-[0.9fr_1fr]">
+          <SplitComparisonPanel comparison={analysis.splitComparison} />
+          <WeaknessTrendPanel trend={analysis.weaknessTrend} />
         </div>
 
         <div className="grid gap-6 xl:grid-cols-[1fr_0.9fr]">
@@ -431,6 +457,335 @@ function TopicPanel({
   );
 }
 
+function BenchmarkPanel({ benchmark }: { benchmark?: BenchmarkAnalysis | null }) {
+  const safeBenchmark = benchmark ?? {
+    mode: "all" as const,
+    levelLabel: "Benchmark unavailable",
+    basis: "The API response did not include benchmark data.",
+    explanation: "Restart the backend after pulling the latest analysis changes to populate this section.",
+    coreCoverage: 0,
+    topics: [],
+  };
+  const visibleTopics = safeBenchmark.topics.slice(0, 7);
+
+  return (
+    <div className="glass-panel rounded-xl p-5">
+      <SectionHeader icon={ShieldCheck} eyebrow="level benchmark" title={safeBenchmark.levelLabel} />
+      <div className="mt-5 grid gap-4 lg:grid-cols-[170px_1fr]">
+        <div className="rounded-lg border border-white/10 bg-black/25 p-4">
+          <p className="font-mono text-[10px] uppercase text-muted-foreground">core coverage</p>
+          <p className="mt-3 text-4xl font-semibold">{Math.round(safeBenchmark.coreCoverage)}%</p>
+          <p className="mt-3 text-xs leading-5 text-muted-foreground">{safeBenchmark.basis}</p>
+        </div>
+        <div className="space-y-3">
+          <p className="text-sm leading-6 text-muted-foreground">{safeBenchmark.explanation}</p>
+          {visibleTopics.length ? (
+            visibleTopics.map((topic) => (
+              <div className="rounded-lg border border-white/10 bg-black/25 p-3" key={topic.topic}>
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-semibold">{topic.topic}</p>
+                    <p className="mt-1 font-mono text-[10px] uppercase text-muted-foreground">
+                      {topic.importance} · {topic.actualSolved}/{topic.expectedSolved} expected
+                    </p>
+                  </div>
+                  <span className={`rounded-full px-2 py-1 font-mono text-[10px] uppercase ${statusPillClass(topic.status)}`}>
+                    {statusLabel(topic.status)}
+                  </span>
+                </div>
+                <div className="mt-3 h-2 rounded-full bg-white/10">
+                  <div
+                    className="h-full rounded-full bg-primary"
+                    style={{ width: `${Math.min(100, Math.max(4, topic.coveragePercent))}%` }}
+                  />
+                </div>
+              </div>
+            ))
+          ) : (
+            <p className="rounded-lg border border-white/10 bg-black/25 p-4 text-sm text-muted-foreground">
+              Sync LeetCode or Codeforces data to generate a level-based benchmark.
+            </p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function FocusPlanPanel({ plan }: { plan?: FocusPlan | null }) {
+  const safePlan = plan ?? {
+    focusTopic: "Focus block unavailable",
+    difficultyBand: "pending",
+    rationale: "The API response did not include a 7-day focus plan.",
+    days: [],
+  };
+
+  return (
+    <div className="glass-panel rounded-xl p-5">
+      <SectionHeader icon={CalendarDays} eyebrow="next 7 days" title={safePlan.focusTopic || "Focus block"} />
+      <p className="mt-4 text-sm leading-6 text-muted-foreground">{safePlan.rationale}</p>
+      <div className="mt-5 grid gap-3">
+        {safePlan.days.length ? safePlan.days.map((day) => (
+          <div className="grid gap-3 rounded-lg border border-white/10 bg-black/25 p-3 sm:grid-cols-[72px_1fr]" key={day.day}>
+            <div>
+              <p className="font-mono text-[10px] uppercase text-muted-foreground">day {day.day}</p>
+              <p className="mt-1 text-sm font-semibold">{day.theme}</p>
+            </div>
+            <div>
+              <p className="text-sm leading-5 text-foreground">{day.action}</p>
+              <p className="mt-1 font-mono text-[10px] uppercase text-primary">{day.target}</p>
+            </div>
+          </div>
+        )) : (
+          <p className="rounded-lg border border-white/10 bg-black/25 p-4 text-sm text-muted-foreground">
+            Restart the backend with the latest analysis service to populate the plan.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function EvidencePanel({ evidence }: { evidence?: EvidenceAnalysis | null }) {
+  const safeEvidence = evidence ?? { focusTopic: "", items: [] };
+
+  return (
+    <div className="glass-panel rounded-xl p-5">
+      <SectionHeader icon={SearchCheck} eyebrow="evidence drilldown" title={safeEvidence.focusTopic || "Topic evidence"} />
+      <div className="mt-5 grid gap-4">
+        {safeEvidence.items.length ? (
+          safeEvidence.items.map((item) => (
+            <div className="rounded-lg border border-white/10 bg-black/25 p-4" key={item.topic}>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-semibold">{item.topic}</h3>
+                  <p className="mt-1 font-mono text-[10px] uppercase text-muted-foreground">
+                    {item.actualSolved}/{item.expectedSolved} solved · {Math.round(item.coveragePercent)}% coverage
+                  </p>
+                </div>
+                <span className={`rounded-full px-2 py-1 font-mono text-[10px] uppercase ${statusPillClass(item.status)}`}>
+                  {statusLabel(item.status)}
+                </span>
+              </div>
+              <p className="mt-3 text-xs leading-5 text-muted-foreground">{item.reason}</p>
+              <div className="mt-3 grid gap-2">
+                {item.recentProblems.length ? (
+                  item.recentProblems.map((problem) => (
+                    <a
+                      className="rounded-md border border-white/10 bg-white/[0.03] p-3 transition hover:border-primary/30"
+                      href={problem.url || "#"}
+                      key={`${item.topic}-${problem.platform}-${problem.title}-${problem.submittedAt}`}
+                      rel="noreferrer"
+                      target="_blank"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-sm font-medium">{problem.title}</p>
+                        <span className="font-mono text-[10px] uppercase text-muted-foreground">
+                          {platformLabels[problem.platform]} · {problem.difficulty}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        {problem.verdict} · {formatShortDate(problem.submittedAt)}
+                      </p>
+                    </a>
+                  ))
+                ) : (
+                  <p className="rounded-md border border-white/10 bg-white/[0.03] p-3 text-xs text-muted-foreground">
+                    No recent tagged submission for this topic. Use the benchmark count as the evidence source.
+                  </p>
+                )}
+              </div>
+            </div>
+          ))
+        ) : (
+          <p className="rounded-lg border border-white/10 bg-black/25 p-4 text-sm text-muted-foreground">
+            No weak benchmark topic is available yet. Sync more submissions to populate drilldowns.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function QuestionQualityPanel({ quality }: { quality?: QuestionQualityAnalysis | null }) {
+  const safeQuality = quality ?? {
+    label: "Question quality unavailable",
+    score: 0,
+    summary: "The API response did not include recent-question quality data.",
+    items: [],
+  };
+
+  return (
+    <div className="glass-panel rounded-xl p-5">
+      <SectionHeader icon={ClipboardList} eyebrow="last questions" title={safeQuality.label} />
+      <div className="mt-5 rounded-lg border border-white/10 bg-black/25 p-4">
+        <div className="flex items-end justify-between gap-4">
+          <div>
+            <p className="font-mono text-[10px] uppercase text-muted-foreground">quality score</p>
+            <p className="mt-2 text-4xl font-semibold">{safeQuality.score}</p>
+          </div>
+          <p className="max-w-sm text-right text-sm leading-6 text-muted-foreground">{safeQuality.summary}</p>
+        </div>
+      </div>
+      <div className="mt-4 max-h-[520px] space-y-3 overflow-auto pr-1">
+        {safeQuality.items.length ? (
+          safeQuality.items.map((item) => (
+            <div className="rounded-lg border border-white/10 bg-black/25 p-4" key={`${item.platform}-${item.title}-${item.submittedAt}`}>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold">{item.title}</p>
+                  <p className="mt-1 font-mono text-[10px] uppercase text-muted-foreground">
+                    {platformLabels[item.platform]} · {item.difficulty} · {formatShortDate(item.submittedAt)}
+                  </p>
+                </div>
+                <span className={`rounded-full px-2 py-1 font-mono text-[10px] uppercase ${qualityPillClass(item.quality)}`}>
+                  {item.quality}
+                </span>
+              </div>
+              <p className="mt-3 text-xs leading-5 text-muted-foreground">{item.reason}</p>
+              {item.tags.length ? (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {item.tags.slice(0, 4).map((tag) => (
+                    <span className="rounded-full bg-white/[0.04] px-2 py-1 text-[11px] text-muted-foreground" key={tag}>
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ))
+        ) : (
+          <p className="rounded-lg border border-white/10 bg-black/25 p-4 text-sm text-muted-foreground">
+            Recent submissions are not available yet.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function SplitComparisonPanel({ comparison }: { comparison?: SplitComparison | null }) {
+  const emptyPlatform = {
+    available: false,
+    summary: "This platform split is not present in the API response.",
+    strengths: [],
+    weaknesses: [],
+  };
+  const safeComparison = comparison ?? {
+    leetcode: emptyPlatform,
+    codeforces: emptyPlatform,
+    overlap: [],
+  };
+
+  return (
+    <div className="glass-panel rounded-xl p-5">
+      <SectionHeader icon={GitCompare} eyebrow="lc vs cf split" title="Transfer map" />
+      <div className="mt-5 grid gap-4 md:grid-cols-2">
+        <PlatformFocusBlock label="LeetCode" data={safeComparison.leetcode} />
+        <PlatformFocusBlock label="Codeforces" data={safeComparison.codeforces} />
+      </div>
+      <div className="mt-5 space-y-3">
+        {safeComparison.overlap.length ? safeComparison.overlap.map((item) => (
+          <div className="rounded-lg border border-white/10 bg-black/25 p-3" key={item.topic}>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm font-semibold">{item.topic}</p>
+              <p className="font-mono text-[10px] uppercase text-muted-foreground">
+                LC {item.leetcodeSolved} · CF {item.codeforcesSolved}
+              </p>
+            </div>
+            <p className="mt-2 text-xs leading-5 text-muted-foreground">{item.signal}</p>
+          </div>
+        )) : (
+          <p className="rounded-lg border border-white/10 bg-black/25 p-4 text-sm text-muted-foreground">
+            No LC/CF overlap data is available in the current response.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PlatformFocusBlock({
+  label,
+  data,
+}: {
+  label: string;
+  data: SplitComparison["leetcode"];
+}) {
+  return (
+    <div className="rounded-lg border border-white/10 bg-black/25 p-4">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm font-semibold">{label}</p>
+        <span className="font-mono text-[10px] uppercase text-muted-foreground">
+          {data.available ? "synced" : "missing"}
+        </span>
+      </div>
+      <p className="mt-2 text-xs leading-5 text-muted-foreground">{data.summary}</p>
+      <div className="mt-4 grid gap-3">
+        <TopicChipList label="strengths" topics={data.strengths} />
+        <TopicChipList label="weaknesses" topics={data.weaknesses} />
+      </div>
+    </div>
+  );
+}
+
+function WeaknessTrendPanel({ trend }: { trend?: WeaknessTrend | null }) {
+  const safeTrend = trend ?? {
+    status: "unavailable",
+    summary: "The API response did not include weakness trend data.",
+    items: [],
+  };
+
+  return (
+    <div className="glass-panel rounded-xl p-5">
+      <SectionHeader icon={LineChart} eyebrow="weakness trend" title={safeTrend.status} />
+      <p className="mt-4 text-sm leading-6 text-muted-foreground">{safeTrend.summary}</p>
+      <div className="mt-5 grid gap-3">
+        {safeTrend.items.length ? (
+          safeTrend.items.map((item) => (
+            <div className="rounded-lg border border-white/10 bg-black/25 p-4" key={item.topic}>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-sm font-semibold">{item.topic}</p>
+                <span className="rounded-full border border-white/10 px-2 py-1 font-mono text-[10px] uppercase text-muted-foreground">
+                  {item.direction}
+                </span>
+              </div>
+              <p className="mt-2 font-mono text-[10px] uppercase text-primary">
+                current {item.currentScore}
+                {item.previousScore === null || item.previousScore === undefined ? "" : ` · previous ${item.previousScore}`}
+              </p>
+              <p className="mt-2 text-xs leading-5 text-muted-foreground">{item.evidence}</p>
+            </div>
+          ))
+        ) : (
+          <p className="rounded-lg border border-white/10 bg-black/25 p-4 text-sm text-muted-foreground">
+            No weakness trend items are available.
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function TopicChipList({ label, topics }: { label: string; topics: string[] }) {
+  return (
+    <div>
+      <p className="font-mono text-[10px] uppercase text-muted-foreground">{label}</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {topics.length ? (
+          topics.map((topic) => (
+            <span className="rounded-full bg-white/[0.04] px-2 py-1 text-[11px] text-muted-foreground" key={topic}>
+              {topic}
+            </span>
+          ))
+        ) : (
+          <span className="text-xs text-muted-foreground">No signal yet</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function RecommendationCard({ recommendation }: { recommendation: AnalysisRecommendation }) {
   const tone =
     recommendation.priority === "high"
@@ -511,4 +866,50 @@ function PlatformCard({ platform }: { platform: PlatformAnalysis }) {
       </div>
     </div>
   );
+}
+
+function statusLabel(status: string) {
+  return status.replace("_", " ");
+}
+
+function statusPillClass(status: string) {
+  switch (status) {
+    case "ahead":
+      return "border border-cyan-300/25 bg-cyan-300/10 text-cyan-200";
+    case "on_track":
+      return "border border-emerald-300/25 bg-emerald-300/10 text-emerald-200";
+    case "watch":
+      return "border border-yellow-300/25 bg-yellow-300/10 text-yellow-100";
+    case "weak":
+      return "border border-purple-300/25 bg-purple-300/10 text-purple-100";
+    case "gap":
+      return "border border-red-300/25 bg-red-300/10 text-red-100";
+    default:
+      return "border border-white/10 bg-white/[0.04] text-muted-foreground";
+  }
+}
+
+function qualityPillClass(quality: string) {
+  switch (quality) {
+    case "high-value":
+      return "border border-cyan-300/25 bg-cyan-300/10 text-cyan-200";
+    case "productive":
+    case "stretch":
+      return "border border-emerald-300/25 bg-emerald-300/10 text-emerald-200";
+    case "review needed":
+      return "border border-yellow-300/25 bg-yellow-300/10 text-yellow-100";
+    case "routine":
+    case "low-evidence":
+      return "border border-white/10 bg-white/[0.04] text-muted-foreground";
+    default:
+      return "border border-white/10 bg-white/[0.04] text-muted-foreground";
+  }
+}
+
+function formatShortDate(value: string) {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return value;
+  }
+  return parsed.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }

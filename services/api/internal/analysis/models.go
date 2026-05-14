@@ -69,6 +69,12 @@ type ProfileAnalysisResponse struct {
 	RatingAnalysis     RatingAnalysis           `json:"ratingAnalysis"`
 	Velocity           VelocityAnalysis         `json:"velocity"`
 	Growth             GrowthAnalysis           `json:"growth"`
+	Benchmark          BenchmarkAnalysis        `json:"benchmark"`
+	Evidence           EvidenceAnalysis         `json:"evidence"`
+	FocusPlan          FocusPlan                `json:"focusPlan"`
+	SplitComparison    SplitComparison          `json:"splitComparison"`
+	WeaknessTrend      WeaknessTrend            `json:"weaknessTrend"`
+	QuestionQuality    QuestionQualityAnalysis  `json:"questionQuality"`
 	SkillScores        []SkillScore             `json:"skillScores"`
 	Recommendations    []AnalysisRecommendation `json:"recommendations"`
 	AIInsights         []AIInsight              `json:"aiInsights"`
@@ -128,11 +134,15 @@ type TopicAnalysis struct {
 }
 
 type TopicSignalDetail struct {
-	Topic     string   `json:"topic"`
-	Score     int      `json:"score"`
-	Solved    int      `json:"solved"`
-	Platforms []string `json:"platforms"`
-	Reason    string   `json:"reason"`
+	Topic           string   `json:"topic"`
+	Score           int      `json:"score"`
+	Solved          int      `json:"solved"`
+	ExpectedSolved  int      `json:"expectedSolved"`
+	CoveragePercent float64  `json:"coveragePercent"`
+	Status          string   `json:"status"`
+	Importance      string   `json:"importance"`
+	Platforms       []string `json:"platforms"`
+	Reason          string   `json:"reason"`
 }
 
 type TopicScore struct {
@@ -199,6 +209,119 @@ type PlatformRatingSignal struct {
 	MaxRating     *int   `json:"maxRating"`
 	Change90Days  int    `json:"change90Days"`
 	ContestCount  int    `json:"contestCount"`
+}
+
+type BenchmarkAnalysis struct {
+	Mode         string           `json:"mode"`
+	LevelLabel   string           `json:"levelLabel"`
+	Basis        string           `json:"basis"`
+	Explanation  string           `json:"explanation"`
+	CoreCoverage float64          `json:"coreCoverage"`
+	Topics       []TopicBenchmark `json:"topics"`
+}
+
+type TopicBenchmark struct {
+	Topic           string  `json:"topic"`
+	ExpectedSolved  int     `json:"expectedSolved"`
+	ActualSolved    int     `json:"actualSolved"`
+	CoveragePercent float64 `json:"coveragePercent"`
+	Status          string  `json:"status"`
+	Importance      string  `json:"importance"`
+	Reason          string  `json:"reason"`
+}
+
+type EvidenceAnalysis struct {
+	FocusTopic string          `json:"focusTopic"`
+	Items      []TopicEvidence `json:"items"`
+}
+
+type TopicEvidence struct {
+	Topic           string            `json:"topic"`
+	ExpectedSolved  int               `json:"expectedSolved"`
+	ActualSolved    int               `json:"actualSolved"`
+	CoveragePercent float64           `json:"coveragePercent"`
+	Status          string            `json:"status"`
+	Reason          string            `json:"reason"`
+	RecentProblems  []EvidenceProblem `json:"recentProblems"`
+}
+
+type EvidenceProblem struct {
+	Platform    string   `json:"platform"`
+	Title       string   `json:"title"`
+	Verdict     string   `json:"verdict"`
+	Difficulty  string   `json:"difficulty"`
+	Rating      *int     `json:"rating"`
+	SubmittedAt string   `json:"submittedAt"`
+	URL         string   `json:"url"`
+	Tags        []string `json:"tags"`
+}
+
+type FocusPlan struct {
+	FocusTopic     string         `json:"focusTopic"`
+	DifficultyBand string         `json:"difficultyBand"`
+	Rationale      string         `json:"rationale"`
+	Days           []FocusPlanDay `json:"days"`
+}
+
+type FocusPlanDay struct {
+	Day    int    `json:"day"`
+	Theme  string `json:"theme"`
+	Action string `json:"action"`
+	Target string `json:"target"`
+}
+
+type SplitComparison struct {
+	LeetCode   PlatformFocusComparison `json:"leetcode"`
+	Codeforces PlatformFocusComparison `json:"codeforces"`
+	Overlap    []SplitOverlap          `json:"overlap"`
+}
+
+type PlatformFocusComparison struct {
+	Available  bool     `json:"available"`
+	Summary    string   `json:"summary"`
+	Strengths  []string `json:"strengths"`
+	Weaknesses []string `json:"weaknesses"`
+}
+
+type SplitOverlap struct {
+	Topic            string `json:"topic"`
+	LeetCodeSolved   int    `json:"leetcodeSolved"`
+	CodeforcesSolved int    `json:"codeforcesSolved"`
+	Signal           string `json:"signal"`
+}
+
+type WeaknessTrend struct {
+	Status  string              `json:"status"`
+	Summary string              `json:"summary"`
+	Items   []WeaknessTrendItem `json:"items"`
+}
+
+type WeaknessTrendItem struct {
+	Topic         string `json:"topic"`
+	CurrentScore  int    `json:"currentScore"`
+	PreviousScore *int   `json:"previousScore"`
+	Direction     string `json:"direction"`
+	Evidence      string `json:"evidence"`
+}
+
+type QuestionQualityAnalysis struct {
+	Label   string                `json:"label"`
+	Score   int                   `json:"score"`
+	Summary string                `json:"summary"`
+	Items   []QuestionQualityItem `json:"items"`
+}
+
+type QuestionQualityItem struct {
+	Platform    string   `json:"platform"`
+	Title       string   `json:"title"`
+	Verdict     string   `json:"verdict"`
+	Difficulty  string   `json:"difficulty"`
+	Rating      *int     `json:"rating"`
+	SubmittedAt string   `json:"submittedAt"`
+	Quality     string   `json:"quality"`
+	Reason      string   `json:"reason"`
+	URL         string   `json:"url"`
+	Tags        []string `json:"tags"`
 }
 
 type AnalysisRecommendation struct {

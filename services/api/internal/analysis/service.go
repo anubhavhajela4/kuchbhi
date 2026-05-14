@@ -117,8 +117,10 @@ func filterAnalysisData(data *profileAnalysisData, mode string) *profileAnalysis
 	}
 
 	filtered := &profileAnalysisData{
-		Platforms: []platformAnalysisData{},
-		Ratings:   []analysisRatingEvent{},
+		Platforms:      []platformAnalysisData{},
+		Ratings:        []analysisRatingEvent{},
+		RecentProblems: []analysisRecentProblem{},
+		Snapshots:      data.Snapshots,
 	}
 	for _, platform := range data.Platforms {
 		if platform.Platform == mode {
@@ -128,6 +130,11 @@ func filterAnalysisData(data *profileAnalysisData, mode string) *profileAnalysis
 	for _, rating := range data.Ratings {
 		if rating.Platform == mode {
 			filtered.Ratings = append(filtered.Ratings, rating)
+		}
+	}
+	for _, problem := range data.RecentProblems {
+		if problem.Platform == mode {
+			filtered.RecentProblems = append(filtered.RecentProblems, problem)
 		}
 	}
 	return filtered
@@ -169,6 +176,12 @@ func buildProfileAnalysis(data *profileAnalysisData, now time.Time, mode string)
 		Velocity:           velocity,
 		Growth:             growth,
 	}
+	response.Benchmark = buildBenchmarkAnalysis(data.Platforms, mode)
+	response.Evidence = buildEvidenceAnalysis(response.Benchmark, topicAnalysis, data.RecentProblems)
+	response.FocusPlan = buildFocusPlan(response)
+	response.SplitComparison = buildSplitComparison(data.Platforms)
+	response.WeaknessTrend = buildWeaknessTrend(mode, topicAnalysis, data.Snapshots)
+	response.QuestionQuality = buildQuestionQualityAnalysis(data.RecentProblems, response)
 	response.SkillScores = buildSkillScores(response)
 	response.Recommendations = buildRecommendations(response)
 	response.AIInsights = buildAIInsights(response)
@@ -240,27 +253,7 @@ func buildPlatformAnalysis(rows []platformAnalysisData, ratings map[string]Platf
 }
 
 func buildTopicAnalysis(rows []platformAnalysisData, mode string) TopicAnalysis {
-	aggregates := map[string]*topicAggregate{}
-	for _, row := range rows {
-		if row.Status != "active" {
-			continue
-		}
-
-		for _, topic := range row.TopicStats {
-			name := canonicalTopicName(topic.Name)
-			if name == "" || topic.Solved <= 0 {
-				continue
-			}
-
-			key := strings.ToLower(name)
-			if aggregates[key] == nil {
-				aggregates[key] = &topicAggregate{name: name, platforms: map[string]struct{}{}}
-			}
-			aggregates[key].solved += topic.Solved
-			aggregates[key].platforms[row.Platform] = struct{}{}
-		}
-	}
-
+	aggregates := aggregateTopicStats(rows)
 	expectations := expectedTopicsForMode(mode, rows)
 	strong := buildExpectedTopicStrengths(aggregates, expectations)
 	weak, gaps := buildExpectedTopicWeaknesses(aggregates, expectations)
@@ -1131,11 +1124,15 @@ func expectedTopicSignal(item *topicAggregate, expectation topicExpectation, rea
 		score = int(math.Round((float64(solved) / float64(expectation.expected)) * 100))
 	}
 	return TopicSignalDetail{
-		Topic:     expectation.name,
-		Score:     clampInt(score, 0, 100),
-		Solved:    solved,
-		Platforms: platforms,
-		Reason:    reason,
+		Topic:           expectation.name,
+		Score:           clampInt(score, 0, 100),
+		Solved:          solved,
+		ExpectedSolved:  expectation.expected,
+		CoveragePercent: percent(solved, expectation.expected),
+		Status:          topicCoverageStatus(percent(solved, expectation.expected)),
+		Importance:      topicImportance(expectation.expected),
+		Platforms:       platforms,
+		Reason:          reason,
 	}
 }
 

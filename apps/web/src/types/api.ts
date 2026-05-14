@@ -137,6 +137,12 @@ export type ProfileAnalysisResponse = {
   ratingAnalysis: RatingAnalysis;
   velocity: VelocityAnalysis;
   growth: GrowthAnalysis;
+  benchmark: BenchmarkAnalysis;
+  evidence: EvidenceAnalysis;
+  focusPlan: FocusPlan;
+  splitComparison: SplitComparison;
+  weaknessTrend: WeaknessTrend;
+  questionQuality: QuestionQualityAnalysis;
   skillScores: SkillScore[];
   recommendations: AnalysisRecommendation[];
   aiInsights: AIInsight[];
@@ -204,6 +210,10 @@ export type TopicSignalDetail = {
   topic: string;
   score: number;
   solved: number;
+  expectedSolved: number;
+  coveragePercent: number;
+  status: string;
+  importance: string;
   platforms: string[];
   reason: string;
 };
@@ -267,6 +277,119 @@ export type PlatformRatingSignal = {
   maxRating?: number | null;
   change90Days: number;
   contestCount: number;
+};
+
+export type BenchmarkAnalysis = {
+  mode: "all" | Platform;
+  levelLabel: string;
+  basis: string;
+  explanation: string;
+  coreCoverage: number;
+  topics: TopicBenchmark[];
+};
+
+export type TopicBenchmark = {
+  topic: string;
+  expectedSolved: number;
+  actualSolved: number;
+  coveragePercent: number;
+  status: string;
+  importance: string;
+  reason: string;
+};
+
+export type EvidenceAnalysis = {
+  focusTopic: string;
+  items: TopicEvidence[];
+};
+
+export type TopicEvidence = {
+  topic: string;
+  expectedSolved: number;
+  actualSolved: number;
+  coveragePercent: number;
+  status: string;
+  reason: string;
+  recentProblems: EvidenceProblem[];
+};
+
+export type EvidenceProblem = {
+  platform: Platform;
+  title: string;
+  verdict: string;
+  difficulty: string;
+  rating?: number | null;
+  submittedAt: string;
+  url: string;
+  tags: string[];
+};
+
+export type FocusPlan = {
+  focusTopic: string;
+  difficultyBand: string;
+  rationale: string;
+  days: FocusPlanDay[];
+};
+
+export type FocusPlanDay = {
+  day: number;
+  theme: string;
+  action: string;
+  target: string;
+};
+
+export type SplitComparison = {
+  leetcode: PlatformFocusComparison;
+  codeforces: PlatformFocusComparison;
+  overlap: SplitOverlap[];
+};
+
+export type PlatformFocusComparison = {
+  available: boolean;
+  summary: string;
+  strengths: string[];
+  weaknesses: string[];
+};
+
+export type SplitOverlap = {
+  topic: string;
+  leetcodeSolved: number;
+  codeforcesSolved: number;
+  signal: string;
+};
+
+export type WeaknessTrend = {
+  status: string;
+  summary: string;
+  items: WeaknessTrendItem[];
+};
+
+export type WeaknessTrendItem = {
+  topic: string;
+  currentScore: number;
+  previousScore?: number | null;
+  direction: string;
+  evidence: string;
+};
+
+export type QuestionQualityAnalysis = {
+  label: string;
+  score: number;
+  summary: string;
+  items: QuestionQualityItem[];
+};
+
+export type QuestionQualityItem = {
+  platform: Platform;
+  title: string;
+  verdict: string;
+  difficulty: string;
+  rating?: number | null;
+  submittedAt: string;
+  quality: string;
+  reason: string;
+  url: string;
+  tags: string[];
 };
 
 export type AnalysisRecommendation = {

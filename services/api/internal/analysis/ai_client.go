@@ -168,6 +168,9 @@ type aiPromptPayload struct {
 	RatingAnalysis     RatingAnalysis           `json:"ratingAnalysis"`
 	Velocity           VelocityAnalysis         `json:"velocity"`
 	Growth             GrowthAnalysis           `json:"growth"`
+	Benchmark          BenchmarkAnalysis        `json:"benchmark"`
+	FocusPlan          FocusPlan                `json:"focusPlan"`
+	QuestionQuality    QuestionQualityAnalysis  `json:"questionQuality"`
 	SkillScores        []SkillScore             `json:"skillScores"`
 	PlatformBreakdown  []aiPlatformPromptSignal `json:"platformBreakdown"`
 }
@@ -227,9 +230,26 @@ func buildAIPromptPayload(result *ProfileAnalysisResponse) aiPromptPayload {
 		RatingAnalysis:     result.RatingAnalysis,
 		Velocity:           result.Velocity,
 		Growth:             result.Growth,
+		Benchmark:          trimBenchmarkForAI(result.Benchmark),
+		FocusPlan:          result.FocusPlan,
+		QuestionQuality:    trimQuestionQualityForAI(result.QuestionQuality),
 		SkillScores:        result.SkillScores,
 		PlatformBreakdown:  platforms,
 	}
+}
+
+func trimBenchmarkForAI(benchmark BenchmarkAnalysis) BenchmarkAnalysis {
+	if len(benchmark.Topics) > 6 {
+		benchmark.Topics = benchmark.Topics[:6]
+	}
+	return benchmark
+}
+
+func trimQuestionQualityForAI(quality QuestionQualityAnalysis) QuestionQualityAnalysis {
+	if len(quality.Items) > 5 {
+		quality.Items = quality.Items[:5]
+	}
+	return quality
 }
 
 func decodeCoachJSON(content string) (AICoachResponse, error) {
