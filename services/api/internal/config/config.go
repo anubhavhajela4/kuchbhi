@@ -19,6 +19,8 @@ type Config struct {
 	SMTPEmail                           string
 	SMTPPassword                        string
 	AdminToken                          string
+	OpenRouterAPIKey                    string
+	AIModel                             string
 	CodeChefDifficultyEnrichmentEnabled bool
 }
 
@@ -40,6 +42,8 @@ func Load() Config {
 		SMTPEmail:                           env("SMTP_EMAIL", ""),
 		SMTPPassword:                        env("SMTP_PASSWORD", ""),
 		AdminToken:                          env("ADMIN_TOKEN", ""),
+		OpenRouterAPIKey:                    env("OPENROUTER_API_KEY", ""),
+		AIModel:                             env("AI_MODEL", "openrouter/auto:free"),
 		CodeChefDifficultyEnrichmentEnabled: envBool("CODECHEF_DIFFICULTY_ENRICHMENT_ENABLED", false),
 	}
 }

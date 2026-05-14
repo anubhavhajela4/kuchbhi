@@ -2,10 +2,12 @@ package analysis
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
 
+	profilesync "github.com/anubhavhajela4/kuchbhi/services/api/internal/sync"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -15,6 +17,217 @@ type Repository struct {
 
 func NewRepository(pool *pgxpool.Pool) *Repository {
 	return &Repository{pool: pool}
+}
+
+type profileAnalysisData struct {
+	Platforms []platformAnalysisData
+	Ratings   []analysisRatingEvent
+}
+
+type platformAnalysisData struct {
+	Platform               string
+	Handle                 string
+	Status                 string
+	DataConfidence         string
+	LastSyncedAt           *time.Time
+	TotalSolved            int
+	EasySolved             int
+	MediumSolved           int
+	HardSolved             int
+	TopicStats             []analysisTopicStat
+	ContestRanking         analysisContestRanking
+	DifficultyDistribution map[string]int
+	Window7Days            profilesync.ActivityWindow
+	Window30Days           profilesync.ActivityWindow
+	DataNotes              []string
+}
+
+type analysisTopicStat struct {
+	Category string `json:"category"`
+	Name     string `json:"name"`
+	Slug     string `json:"slug"`
+	Solved   int    `json:"solved"`
+}
+
+type analysisContestRanking struct {
+	CurrentRating *int
+	MaxRating     *int
+}
+
+type analysisRatingEvent struct {
+	Platform  string
+	NewRating int
+	RatedAt   time.Time
+}
+
+func (r *Repository) LoadProfileAnalysisData(ctx context.Context, userID string) (*profileAnalysisData, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT
+			profiles.platform::text,
+			profiles.handle,
+			profiles.status::text,
+			profiles.data_confidence::text,
+			profiles.last_synced_at,
+			COALESCE(stats.total_solved, 0),
+			COALESCE(stats.easy_solved, 0),
+			COALESCE(stats.medium_solved, 0),
+			COALESCE(stats.hard_solved, 0),
+			COALESCE(stats.topic_stats, '[]'::jsonb),
+			COALESCE(stats.contest_ranking, '{}'::jsonb),
+			COALESCE(activity.difficulty_distribution, '{}'::jsonb),
+			COALESCE(activity.window_7_days, '{}'::jsonb),
+			COALESCE(activity.window_30_days, '{}'::jsonb),
+			COALESCE(activity.data_notes, '{}'::text[])
+		FROM connected_profiles profiles
+		LEFT JOIN platform_profile_stats stats
+			ON stats.connected_profile_id = profiles.id
+		LEFT JOIN platform_activity_summaries activity
+			ON activity.connected_profile_id = profiles.id
+		WHERE profiles.user_id = $1
+		ORDER BY profiles.platform ASC
+	`, userID)
+	if err != nil {
+		return nil, fmt.Errorf("load analysis profile rows: %w", err)
+	}
+	defer rows.Close()
+
+	data := &profileAnalysisData{Platforms: []platformAnalysisData{}, Ratings: []analysisRatingEvent{}}
+	for rows.Next() {
+		var item platformAnalysisData
+		var topicStatsBytes []byte
+		var contestRankingBytes []byte
+		var difficultyBytes []byte
+		var window7Bytes []byte
+		var window30Bytes []byte
+
+		if err := rows.Scan(
+			&item.Platform,
+			&item.Handle,
+			&item.Status,
+			&item.DataConfidence,
+			&item.LastSyncedAt,
+			&item.TotalSolved,
+			&item.EasySolved,
+			&item.MediumSolved,
+			&item.HardSolved,
+			&topicStatsBytes,
+			&contestRankingBytes,
+			&difficultyBytes,
+			&window7Bytes,
+			&window30Bytes,
+			&item.DataNotes,
+		); err != nil {
+			return nil, fmt.Errorf("scan analysis profile row: %w", err)
+		}
+
+		item.TopicStats = decodeAnalysisTopicStats(topicStatsBytes)
+		item.ContestRanking = decodeAnalysisContestRanking(contestRankingBytes)
+		item.DifficultyDistribution = decodeIntMap(difficultyBytes)
+		item.Window7Days = decodeActivityWindow(window7Bytes)
+		item.Window30Days = decodeActivityWindow(window30Bytes)
+		data.Platforms = append(data.Platforms, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate analysis profile rows: %w", err)
+	}
+
+	ratingRows, err := r.pool.Query(ctx, `
+		SELECT
+			events.platform::text,
+			events.new_rating,
+			events.rated_at
+		FROM rating_events events
+		INNER JOIN connected_profiles profiles
+			ON profiles.id = events.connected_profile_id
+		WHERE events.user_id = $1
+			AND profiles.user_id = $1
+			AND profiles.status = 'active'
+		ORDER BY events.platform ASC, events.rated_at ASC
+	`, userID)
+	if err != nil {
+		return nil, fmt.Errorf("load analysis rating rows: %w", err)
+	}
+	defer ratingRows.Close()
+
+	for ratingRows.Next() {
+		var event analysisRatingEvent
+		if err := ratingRows.Scan(&event.Platform, &event.NewRating, &event.RatedAt); err != nil {
+			return nil, fmt.Errorf("scan analysis rating row: %w", err)
+		}
+		data.Ratings = append(data.Ratings, event)
+	}
+	if err := ratingRows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate analysis rating rows: %w", err)
+	}
+
+	return data, nil
+}
+
+func decodeAnalysisTopicStats(payload []byte) []analysisTopicStat {
+	var decoded []analysisTopicStat
+	if err := json.Unmarshal(payload, &decoded); err != nil {
+		return []analysisTopicStat{}
+	}
+
+	result := make([]analysisTopicStat, 0, len(decoded))
+	for _, item := range decoded {
+		item.Name = strings.TrimSpace(item.Name)
+		if item.Name == "" || item.Solved <= 0 {
+			continue
+		}
+		if item.Slug == "" {
+			item.Slug = strings.ToLower(strings.ReplaceAll(item.Name, " ", "-"))
+		}
+		result = append(result, item)
+	}
+
+	return result
+}
+
+func decodeAnalysisContestRanking(payload []byte) analysisContestRanking {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &raw); err != nil {
+		return analysisContestRanking{}
+	}
+
+	return analysisContestRanking{
+		CurrentRating: firstJSONInt(raw, "currentRating", "rating"),
+		MaxRating:     firstJSONInt(raw, "maxRating", "highestRating", "dsaHighestRating"),
+	}
+}
+
+func decodeIntMap(payload []byte) map[string]int {
+	var decoded map[string]int
+	if err := json.Unmarshal(payload, &decoded); err != nil {
+		return map[string]int{}
+	}
+	if decoded == nil {
+		return map[string]int{}
+	}
+
+	return decoded
+}
+
+func decodeActivityWindow(payload []byte) profilesync.ActivityWindow {
+	var decoded profilesync.ActivityWindow
+	_ = json.Unmarshal(payload, &decoded)
+	return decoded
+}
+
+func firstJSONInt(values map[string]json.RawMessage, keys ...string) *int {
+	for _, key := range keys {
+		value, ok := values[key]
+		if !ok || string(value) == "null" {
+			continue
+		}
+
+		var number int
+		if err := json.Unmarshal(value, &number); err == nil {
+			return &number
+		}
+	}
+
+	return nil
 }
 
 func (r *Repository) CodeforcesTagDistribution(ctx context.Context, userID string, limit int) (int, []TagCount, error) {

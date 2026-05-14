@@ -26,7 +26,7 @@ export const nextSections = [
     href: "/analysis",
     icon: BarChart3,
     status: "Analysis",
-    body: "Strengths, weak topics, rating momentum, and consistency once backend analysis APIs are ready.",
+    body: "Strengths, weak topics, rating momentum, and consistency from synced profile data.",
   },
   {
     title: "Open today's plan",

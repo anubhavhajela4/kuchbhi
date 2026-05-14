@@ -123,3 +123,164 @@ export type DashboardResponse = {
   topicRadar: TopicRadarPoint[];
   coachInsight: CoachInsight;
 };
+
+export type ProfileAnalysisResponse = {
+  generatedAt: string;
+  mode: "all" | Platform;
+  focus: string;
+  coverage: AnalysisCoverage;
+  overview: AnalysisOverview;
+  platformBreakdown: PlatformAnalysis[];
+  topicAnalysis: AnalysisTopicAnalysis;
+  difficultyAnalysis: DifficultyAnalysis;
+  consistency: ConsistencyAnalysis;
+  ratingAnalysis: RatingAnalysis;
+  velocity: VelocityAnalysis;
+  growth: GrowthAnalysis;
+  skillScores: SkillScore[];
+  recommendations: AnalysisRecommendation[];
+  aiInsights: AIInsight[];
+};
+
+export type AnalysisCoverage = {
+  connectedPlatforms: string[];
+  includedPlatforms: string[];
+  missingData: string[];
+  dataConfidence: "high" | "medium" | "low";
+};
+
+export type AnalysisOverview = {
+  totalSolved: number;
+  totalSubmissions30: number;
+  accepted30: number;
+  acceptanceRate30: number;
+  solveVelocity30: number;
+  submissionVelocity: number;
+  activeDays7: number;
+  activeDays30: number;
+  strongTopicCount: number;
+  weakTopicCount: number;
+  recommendedBand: string;
+};
+
+export type PlatformAnalysis = {
+  platform: Platform;
+  handle: string;
+  status: ConnectedProfile["status"];
+  dataConfidence: ConnectedProfile["dataConfidence"];
+  lastSyncedAt: string | null;
+  totalSolved: number;
+  easySolved: number;
+  mediumSolved: number;
+  hardSolved: number;
+  accepted30: number;
+  submissions30: number;
+  activeDays30: number;
+  acceptanceRate30: number;
+  acceptedPerActiveDay: number;
+  submissionsPerActiveDay: number;
+  mediumHardShare: number;
+  topicDiversity: number;
+  currentRating?: number | null;
+  maxRating?: number | null;
+  ratingChange90: number;
+  topTopics: TopicScore[];
+  difficultyMix: Record<string, number>;
+  dataNotes: string[];
+};
+
+export type TopicScore = {
+  name: string;
+  solved: number;
+};
+
+export type AnalysisTopicAnalysis = {
+  strong: TopicSignalDetail[];
+  weak: TopicSignalDetail[];
+  gaps: TopicSignalDetail[];
+};
+
+export type TopicSignalDetail = {
+  topic: string;
+  score: number;
+  solved: number;
+  platforms: string[];
+  reason: string;
+};
+
+export type VelocityAnalysis = {
+  score: number;
+  label: string;
+  acceptedPerActiveDay30: number;
+  submissionsPerActiveDay: number;
+  activeDayRate30: number;
+  reason: string;
+};
+
+export type GrowthAnalysis = {
+  score: number;
+  label: string;
+  ratingChange90: number;
+  currentRating?: number | null;
+  maxRating?: number | null;
+  reason: string;
+};
+
+export type SkillScore = {
+  name: string;
+  score: number;
+  value: string;
+  detail: string;
+};
+
+export type DifficultyAnalysis = {
+  easySolved: number;
+  mediumSolved: number;
+  hardSolved: number;
+  unknownSolved: number;
+  recommendedBand: string;
+  reason: string;
+};
+
+export type ConsistencyAnalysis = {
+  score: number;
+  activeDays7: number;
+  activeDays30: number;
+  accepted30: number;
+  currentStreakDays: number;
+  label: string;
+  reason: string;
+};
+
+export type RatingAnalysis = {
+  primaryPlatform: string;
+  currentRating?: number | null;
+  maxRating?: number | null;
+  change90Days: number;
+  momentum: string;
+  byPlatform: PlatformRatingSignal[];
+};
+
+export type PlatformRatingSignal = {
+  platform: Platform;
+  currentRating?: number | null;
+  maxRating?: number | null;
+  change90Days: number;
+  contestCount: number;
+};
+
+export type AnalysisRecommendation = {
+  id: string;
+  priority: "high" | "medium" | "low";
+  title: string;
+  reason: string;
+  actions: string[];
+  confidence: number;
+};
+
+export type AIInsight = {
+  title: string;
+  insight: string;
+  evidence: string;
+  confidence: number;
+};
