@@ -244,7 +244,7 @@ func handleOAuthCallback(deps Dependencies) http.HandlerFunc {
 			SameSite: http.SameSiteNoneMode,
 			Secure:   deps.Config.Env != "local",
 		})
-		http.Redirect(w, r, fmt.Sprintf("%s/dashboard", deps.Config.WebBaseURL), http.StatusTemporaryRedirect)
+		http.Redirect(w, r, fmt.Sprintf("%s/dashboard?token=%s", deps.Config.WebBaseURL, token), http.StatusTemporaryRedirect)
 	}
 }
 
