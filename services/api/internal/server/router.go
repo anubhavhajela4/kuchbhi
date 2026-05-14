@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -236,12 +237,6 @@ func handleOAuthCallback(deps Dependencies) http.HandlerFunc {
 			return
 		}
 
-		// Use dynamic redirect URL if provided in state, otherwise fallback to config
-		finalRedirectURL := redirectURL
-		if finalRedirectURL == "" {
-			finalRedirectURL = deps.Config.WebBaseURL
-		}
-
 		http.SetCookie(w, &http.Cookie{
 			Name:     "auth_token",
 			Value:    token,
@@ -251,8 +246,30 @@ func handleOAuthCallback(deps Dependencies) http.HandlerFunc {
 			SameSite: http.SameSiteNoneMode,
 			Secure:   deps.Config.Env != "local",
 		})
-		http.Redirect(w, r, fmt.Sprintf("%s/dashboard?token=%s", finalRedirectURL, token), http.StatusTemporaryRedirect)
+
+		finalRedirectURL, err := buildOAuthDashboardRedirect(redirectURL, token)
+		if err != nil {
+			deps.Logger.Error("OAuth redirect URL build failed", "error", err, "provider", provider)
+			http.Redirect(w, r, fmt.Sprintf("%s/?error=oauth_failed", deps.Config.WebBaseURL), http.StatusTemporaryRedirect)
+			return
+		}
+		http.Redirect(w, r, finalRedirectURL, http.StatusTemporaryRedirect)
 	}
+}
+
+func buildOAuthDashboardRedirect(baseURL string, token string) (string, error) {
+	parsed, err := url.Parse(baseURL)
+	if err != nil {
+		return "", err
+	}
+	if parsed.Scheme == "" || parsed.Host == "" {
+		return "", fmt.Errorf("invalid redirect base url")
+	}
+
+	parsed.Path = "/dashboard"
+	parsed.RawQuery = ""
+	parsed.Fragment = url.Values{"token": []string{token}}.Encode()
+	return parsed.String(), nil
 }
 
 func splitCSV(value string) []string {
