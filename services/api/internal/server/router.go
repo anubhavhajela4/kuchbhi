@@ -63,6 +63,8 @@ func NewRouter(deps Dependencies) http.Handler {
 		r.Post("/register", handleRegister(deps))
 		r.Post("/login", handleLogin(deps))
 		r.Post("/verify", handleVerify(deps))
+		r.Post("/forgot-password", handleForgotPassword(deps))
+		r.Post("/reset-password", handleResetPassword(deps))
 		r.Get("/oauth/{provider}", handleOAuthLogin(deps))
 		r.Get("/oauth/{provider}/callback", handleOAuthCallback(deps))
 	})
@@ -203,6 +205,45 @@ func handleVerify(deps Dependencies) http.HandlerFunc {
 			return
 		}
 		respondJSON(w, http.StatusOK, map[string]string{"token": token, "message": "email verified"})
+	}
+}
+
+func handleForgotPassword(deps Dependencies) http.HandlerFunc {
+	type request struct {
+		Email string `json:"email"`
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req request
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			respondError(w, http.StatusBadRequest, "invalid request body")
+			return
+		}
+		if err := deps.AuthService.ForgotPassword(r.Context(), req.Email); err != nil {
+			respondError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		// Always respond with 200 to prevent email enumeration
+		respondJSON(w, http.StatusOK, map[string]string{"message": "if that email exists, a reset code has been sent"})
+	}
+}
+
+func handleResetPassword(deps Dependencies) http.HandlerFunc {
+	type request struct {
+		Email       string `json:"email"`
+		Code        string `json:"code"`
+		NewPassword string `json:"new_password"`
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req request
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			respondError(w, http.StatusBadRequest, "invalid request body")
+			return
+		}
+		if err := deps.AuthService.ResetPassword(r.Context(), req.Email, req.Code, req.NewPassword); err != nil {
+			respondError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		respondJSON(w, http.StatusOK, map[string]string{"message": "password updated successfully"})
 	}
 }
 
