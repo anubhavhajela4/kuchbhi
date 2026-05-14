@@ -209,7 +209,8 @@ func handleVerify(deps Dependencies) http.HandlerFunc {
 func handleOAuthLogin(deps Dependencies) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		provider := chi.URLParam(r, "provider")
-		url, err := deps.OAuthService.GetAuthURL(provider)
+		redirectURL := r.URL.Query().Get("redirect_url")
+		url, err := deps.OAuthService.GetAuthURL(provider, redirectURL)
 		if err != nil {
 			respondError(w, http.StatusBadRequest, err.Error())
 			return
@@ -228,11 +229,17 @@ func handleOAuthCallback(deps Dependencies) http.HandlerFunc {
 			return
 		}
 
-		token, err := deps.OAuthService.HandleCallback(r.Context(), provider, code, state)
+		token, redirectURL, err := deps.OAuthService.HandleCallback(r.Context(), provider, code, state)
 		if err != nil {
 			deps.Logger.Error("OAuth callback failed", "error", err, "provider", provider)
 			http.Redirect(w, r, fmt.Sprintf("%s/?error=oauth_failed", deps.Config.WebBaseURL), http.StatusTemporaryRedirect)
 			return
+		}
+
+		// Use dynamic redirect URL if provided in state, otherwise fallback to config
+		finalRedirectURL := redirectURL
+		if finalRedirectURL == "" {
+			finalRedirectURL = deps.Config.WebBaseURL
 		}
 
 		http.SetCookie(w, &http.Cookie{
@@ -244,7 +251,7 @@ func handleOAuthCallback(deps Dependencies) http.HandlerFunc {
 			SameSite: http.SameSiteNoneMode,
 			Secure:   deps.Config.Env != "local",
 		})
-		http.Redirect(w, r, fmt.Sprintf("%s/dashboard?token=%s", deps.Config.WebBaseURL, token), http.StatusTemporaryRedirect)
+		http.Redirect(w, r, fmt.Sprintf("%s/dashboard?token=%s", finalRedirectURL, token), http.StatusTemporaryRedirect)
 	}
 }
 

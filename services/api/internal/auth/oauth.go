@@ -43,8 +43,8 @@ func NewOAuthService(cfg config.Config, queries *generated.Queries, provider *Pr
 	}
 }
 
-func (s *OAuthService) GetAuthURL(provider string) (string, error) {
-	state, err := s.provider.GenerateOAuthState(provider)
+func (s *OAuthService) GetAuthURL(provider string, redirectURL string) (string, error) {
+	state, err := s.provider.GenerateOAuthState(provider, redirectURL)
 	if err != nil {
 		return "", err
 	}
@@ -59,9 +59,10 @@ func (s *OAuthService) GetAuthURL(provider string) (string, error) {
 	}
 }
 
-func (s *OAuthService) HandleCallback(ctx context.Context, provider, code, state string) (string, error) {
-	if err := s.provider.ValidateOAuthState(state, provider); err != nil {
-		return "", err
+func (s *OAuthService) HandleCallback(ctx context.Context, provider, code, state string) (string, string, error) {
+	redirectURL, err := s.provider.ValidateOAuthState(state, provider)
+	if err != nil {
+		return "", "", err
 	}
 
 	var conf *oauth2.Config
@@ -114,7 +115,8 @@ func (s *OAuthService) HandleCallback(ctx context.Context, provider, code, state
 		}
 	}
 
-	return s.provider.GenerateToken(user.ID)
+	tokenString, err := s.provider.GenerateToken(user.ID)
+	return tokenString, redirectURL, err
 }
 
 func (s *OAuthService) getUserInfo(ctx context.Context, provider string, client *http.Client) (string, string, error) {

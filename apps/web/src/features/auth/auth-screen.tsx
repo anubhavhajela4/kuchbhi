@@ -94,7 +94,8 @@ export function AuthScreen({ mode: initialMode }: AuthScreenProps) {
   }
 
   function handleOAuth(provider: OAuthProvider) {
-    window.location.href = `${apiBaseUrl}/auth/oauth/${provider}`;
+    const redirectUrl = typeof window !== "undefined" ? window.location.origin : "";
+    window.location.href = `${apiBaseUrl}/auth/oauth/${provider}?redirect_url=${encodeURIComponent(redirectUrl)}`;
   }
 
   return (
