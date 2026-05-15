@@ -24,7 +24,8 @@ export function useDashboardData() {
   useEffect(() => {
     async function loadData() {
       const searchParams = new URLSearchParams(window.location.search);
-      const urlToken = searchParams.get("token");
+      const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+      const urlToken = searchParams.get("token") || hashParams.get("token");
       if (urlToken) {
         localStorage.setItem("auth_token", urlToken);
         window.history.replaceState({}, document.title, "/dashboard");

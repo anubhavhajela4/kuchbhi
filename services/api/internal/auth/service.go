@@ -152,6 +152,7 @@ func (s *Service) ForgotPassword(ctx context.Context, email string) error {
 }
 
 // ResetPassword validates the OTP and sets a new password for the user.
+
 func (s *Service) ResetPassword(ctx context.Context, email, code, newPassword string) error {
 	email = strings.TrimSpace(email)
 	if email == "" || code == "" || newPassword == "" {
