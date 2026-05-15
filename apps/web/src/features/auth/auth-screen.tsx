@@ -216,13 +216,6 @@ export function AuthScreen({ mode: initialMode }: AuthScreenProps) {
     }
   }
 
-  function handleAlternate() {
-    if (copy.alternateMode) {
-      setMessage(null);
-      setMode(copy.alternateMode);
-    }
-  }
-
   return (
     <main className="relative min-h-screen overflow-hidden bg-background px-5 py-6 text-foreground">
       <div className="pointer-events-none absolute left-1/2 top-0 h-72 w-72 -translate-x-1/2 rounded-full bg-primary/10 blur-3xl" />
