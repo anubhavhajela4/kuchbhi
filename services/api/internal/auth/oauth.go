@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
+	"strings"
 
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/config"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/db/generated"
@@ -16,10 +18,12 @@ import (
 )
 
 type OAuthService struct {
-	githubConfig *oauth2.Config
-	googleConfig *oauth2.Config
-	queries      *generated.Queries
-	provider     *Provider
+	githubConfig           *oauth2.Config
+	googleConfig           *oauth2.Config
+	queries                *generated.Queries
+	provider               *Provider
+	webBaseURL             string
+	allowedRedirectOrigins map[string]struct{}
 }
 
 func NewOAuthService(cfg config.Config, queries *generated.Queries, provider *Provider) *OAuthService {
@@ -38,51 +42,56 @@ func NewOAuthService(cfg config.Config, queries *generated.Queries, provider *Pr
 			Scopes:       []string{"https://www.googleapis.com/auth/userinfo.email"},
 			RedirectURL:  fmt.Sprintf("%s/auth/oauth/google/callback", cfg.APIPublicBaseURL),
 		},
-		queries:  queries,
-		provider: provider,
+		queries:                queries,
+		provider:               provider,
+		webBaseURL:             normalizeConfiguredOrigin(cfg.WebBaseURL),
+		allowedRedirectOrigins: allowedOAuthRedirectOrigins(cfg),
 	}
 }
 
-func (s *OAuthService) GetAuthURL(provider string) (string, error) {
-	state, err := s.provider.GenerateOAuthState(provider)
+func (s *OAuthService) GetAuthURL(provider string, redirectURL string) (string, error) {
+	conf, err := s.configForProvider(provider)
 	if err != nil {
 		return "", err
 	}
 
-	switch provider {
-	case "github":
-		return s.githubConfig.AuthCodeURL(state), nil
-	case "google":
-		return s.googleConfig.AuthCodeURL(state), nil
-	default:
-		return "", errors.New("unsupported provider")
-	}
-}
-
-func (s *OAuthService) HandleCallback(ctx context.Context, provider, code, state string) (string, error) {
-	if err := s.provider.ValidateOAuthState(state, provider); err != nil {
+	normalizedRedirectURL, err := s.normalizeRedirectURL(redirectURL)
+	if err != nil {
 		return "", err
 	}
 
-	var conf *oauth2.Config
-	switch provider {
-	case "github":
-		conf = s.githubConfig
-	case "google":
-		conf = s.googleConfig
-	default:
-		return "", errors.New("unsupported provider")
+	state, err := s.provider.GenerateOAuthState(provider, normalizedRedirectURL)
+	if err != nil {
+		return "", err
+	}
+
+	return conf.AuthCodeURL(state), nil
+}
+
+func (s *OAuthService) HandleCallback(ctx context.Context, provider, code, state string) (string, string, error) {
+	redirectURL, err := s.provider.ValidateOAuthState(state, provider)
+	if err != nil {
+		return "", "", err
+	}
+	redirectURL, err = s.normalizeRedirectURL(redirectURL)
+	if err != nil {
+		return "", "", err
+	}
+
+	conf, err := s.configForProvider(provider)
+	if err != nil {
+		return "", "", err
 	}
 
 	token, err := conf.Exchange(ctx, code)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 
 	client := conf.Client(ctx, token)
 	email, externalID, err := s.getUserInfo(ctx, provider, client)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 
 	// Find or Create User
@@ -110,11 +119,72 @@ func (s *OAuthService) HandleCallback(ctx context.Context, provider, code, state
 
 		user, err = s.queries.UpsertUser(ctx, params)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 	}
 
-	return s.provider.GenerateToken(user.ID)
+	tokenString, err := s.provider.GenerateToken(user.ID)
+	return tokenString, redirectURL, err
+}
+
+func (s *OAuthService) configForProvider(provider string) (*oauth2.Config, error) {
+	switch provider {
+	case "github":
+		return s.githubConfig, nil
+	case "google":
+		return s.googleConfig, nil
+	default:
+		return nil, errors.New("unsupported provider")
+	}
+}
+
+func (s *OAuthService) normalizeRedirectURL(requested string) (string, error) {
+	origin := normalizeConfiguredOrigin(requested)
+	if origin == "" {
+		origin = s.webBaseURL
+	}
+	if origin == "" {
+		return "", errors.New("web base url is not configured")
+	}
+	if _, ok := s.allowedRedirectOrigins[origin]; !ok {
+		return "", fmt.Errorf("oauth redirect origin is not allowed")
+	}
+
+	return origin, nil
+}
+
+func allowedOAuthRedirectOrigins(cfg config.Config) map[string]struct{} {
+	allowed := map[string]struct{}{}
+	for _, candidate := range append([]string{cfg.WebBaseURL}, strings.Split(cfg.CORSAllowedOrigins, ",")...) {
+		origin := normalizeConfiguredOrigin(candidate)
+		if origin == "" {
+			continue
+		}
+		allowed[origin] = struct{}{}
+	}
+
+	return allowed
+}
+
+func normalizeConfiguredOrigin(rawValue string) string {
+	rawValue = strings.TrimSpace(rawValue)
+	if rawValue == "" || rawValue == "*" {
+		return ""
+	}
+
+	parsed, err := url.Parse(rawValue)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return ""
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return ""
+	}
+
+	parsed.User = nil
+	parsed.Path = ""
+	parsed.RawQuery = ""
+	parsed.Fragment = ""
+	return strings.TrimRight(parsed.String(), "/")
 }
 
 func (s *OAuthService) getUserInfo(ctx context.Context, provider string, client *http.Client) (string, string, error) {
