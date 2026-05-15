@@ -191,3 +191,19 @@ func (q *Queries) GetUserByGoogleID(ctx context.Context, googleID *string) (User
 	)
 	return i, err
 }
+
+const updateUserPasswordByEmail = `-- name: UpdateUserPasswordByEmail :exec
+UPDATE users
+SET password_hash = $2, otp_code = NULL, otp_expires_at = NULL
+WHERE email = $1
+`
+
+type UpdateUserPasswordByEmailParams struct {
+	Email        string `json:"email"`
+	PasswordHash string `json:"passwordHash"`
+}
+
+func (q *Queries) UpdateUserPasswordByEmail(ctx context.Context, arg UpdateUserPasswordByEmailParams) error {
+	_, err := q.db.Exec(ctx, updateUserPasswordByEmail, arg.Email, arg.PasswordHash)
+	return err
+}
