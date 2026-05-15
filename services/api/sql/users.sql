@@ -44,3 +44,8 @@ SELECT * FROM users WHERE github_id = $1;
 
 -- name: GetUserByGoogleID :one
 SELECT * FROM users WHERE google_id = $1;
+
+-- name: UpdateUserPasswordByEmail :exec
+UPDATE users
+SET password_hash = $2, otp_code = NULL, otp_expires_at = NULL
+WHERE email = $1;
