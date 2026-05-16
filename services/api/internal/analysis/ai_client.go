@@ -14,6 +14,11 @@ import (
 
 const openRouterChatCompletionsURL = "https://openrouter.ai/api/v1/chat/completions"
 
+var openRouterFallbackCoachModels = []string{
+	"deepseek/deepseek-v4-flash:free",
+	"openai/gpt-oss-20b:free",
+}
+
 type CoachProvider interface {
 	GenerateCoach(ctx context.Context, result *ProfileAnalysisResponse) (AICoachResponse, error)
 }
@@ -49,10 +54,50 @@ func (provider *OpenRouterCoachProvider) GenerateCoach(ctx context.Context, resu
 		return AICoachResponse{}, fmt.Errorf("marshal analysis payload: %w", err)
 	}
 
+	models := provider.coachModelOrder()
+	failures := make([]string, 0, len(models))
+	for _, model := range models {
+		coach, err := provider.generateCoachWithModel(ctx, model, payload)
+		if err == nil {
+			return coach, nil
+		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return AICoachResponse{}, err
+		}
+		failures = append(failures, err.Error())
+	}
+
+	return AICoachResponse{}, fmt.Errorf("all openrouter coach models failed: %s", strings.Join(failures, "; "))
+}
+
+func (provider *OpenRouterCoachProvider) coachModelOrder() []string {
+	models := []string{}
+	seen := map[string]struct{}{}
+	add := func(model string) {
+		model = strings.TrimSpace(model)
+		if model == "" {
+			return
+		}
+		key := strings.ToLower(model)
+		if _, ok := seen[key]; ok {
+			return
+		}
+		seen[key] = struct{}{}
+		models = append(models, model)
+	}
+
+	add(provider.model)
+	for _, model := range openRouterFallbackCoachModels {
+		add(model)
+	}
+	return models
+}
+
+func (provider *OpenRouterCoachProvider) generateCoachWithModel(ctx context.Context, model string, payload []byte) (AICoachResponse, error) {
 	requestBody, err := json.Marshal(openRouterChatRequest{
-		Model:          provider.model,
+		Model:          model,
 		Temperature:    0.2,
-		MaxTokens:      1200,
+		MaxTokens:      1600,
 		ResponseFormat: openRouterResponseFormat{Type: "json_object"},
 		Messages: []openRouterMessage{
 			{
@@ -69,46 +114,8 @@ func (provider *OpenRouterCoachProvider) GenerateCoach(ctx context.Context, resu
 				}, " "),
 			},
 			{
-				Role: "user",
-				Content: fmt.Sprintf(`Create AI coach output from this deterministic analysis payload.
-
-Return this exact JSON shape:
-{
-  "insights": [
-    {"title": "short title", "insight": "one concrete diagnosis", "evidence": "cite numeric evidence from payload", "confidence": 0-100}
-  ],
-  "profileNarrative": {
-    "strengths": [{"title": "short label", "detail": "one-line appreciation", "evidence": "numeric evidence", "confidence": 0-100}],
-    "weaknesses": [{"title": "short label", "detail": "one-line criticism", "evidence": "numeric evidence", "confidence": 0-100}],
-    "behaviorPatterns": [{"title": "short label", "detail": "one-line behavioral pattern", "evidence": "numeric evidence", "confidence": 0-100}]
-  },
-  "flexCard": {
-    "title": "one or two word persona",
-    "trait": "one or two word trait",
-    "tagline": "one compact flex line grounded in the supplied metrics"
-  },
-  "recommendations": [
-    {"id": "ai-coach-primary", "priority": "high|medium|low", "title": "short action title", "reason": "why this is the next move", "actions": ["action 1", "action 2"], "confidence": 0-100}
-  ]
-}
-
-Constraints:
-- Include exactly 1 insight and exactly 1 recommendation.
-- Include exactly 2 strengths, 2 weaknesses, and 2 behaviorPatterns.
-- Choose all titles, details, behavior labels, and recommendation text from the supplied evidence. Do not force any specific topic, trait, or criticism.
-- Use modeFocus.weights, skillScores, benchmark, topicAnalysis, ratingAnalysis, consistency, velocity, and questionQuality to decide what matters most.
-- flexCard should only polish the persona copy; do not change scores, rank, photo, platform, badges, or metric values.
-- Keep flexCard title and trait under 24 characters each, and tagline under 120 characters.
-- For leetcode mode, answer as a DSA/interview-pattern coach only and prioritize the modeFocus weighting.
-- For codeforces mode, answer as a competitive-programming contest coach only and prioritize the modeFocus weighting.
-- For aggregate mode, combine the platform signals according to the included evidence and confidence levels.
-- Every evidence field must include at least one number from the payload.
-- Keep profileNarrative detail fields under 140 characters.
-- If evidence is thin, say the signal is thin instead of inventing a behavior.
-- Do not put literal newline characters inside JSON string values.
-
-Payload:
-%s`, string(payload)),
+				Role:    "user",
+				Content: buildAICoachPrompt(payload),
 			},
 		},
 	})
@@ -127,32 +134,41 @@ Payload:
 
 	response, err := provider.httpClient.Do(request)
 	if err != nil {
-		return AICoachResponse{}, fmt.Errorf("call openrouter: %w", err)
+		return AICoachResponse{}, fmt.Errorf("call openrouter model %q: %w", model, err)
 	}
 	defer response.Body.Close()
 
 	responseBody, err := io.ReadAll(io.LimitReader(response.Body, 1<<20))
 	if err != nil {
-		return AICoachResponse{}, fmt.Errorf("read openrouter response: %w", err)
+		return AICoachResponse{}, fmt.Errorf("read openrouter response from model %q: %w", model, err)
 	}
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		return AICoachResponse{}, fmt.Errorf("openrouter returned %d: %s", response.StatusCode, strings.TrimSpace(string(responseBody)))
+		return AICoachResponse{}, fmt.Errorf("openrouter model %q returned %d: %s", model, response.StatusCode, strings.TrimSpace(string(responseBody)))
 	}
 
 	var completion openRouterChatResponse
 	if err := json.Unmarshal(responseBody, &completion); err != nil {
-		return AICoachResponse{}, fmt.Errorf("decode openrouter response: %w", err)
+		return AICoachResponse{}, fmt.Errorf("decode openrouter response from model %q: %w", model, err)
 	}
 	if len(completion.Choices) == 0 {
-		return AICoachResponse{}, errors.New("openrouter returned no choices")
+		return AICoachResponse{}, fmt.Errorf("openrouter model %q returned no choices", model)
+	}
+	content := strings.TrimSpace(completion.Choices[0].Message.Content)
+	if content == "" {
+		return AICoachResponse{}, fmt.Errorf("openrouter model %q returned empty content", model)
 	}
 
-	coach, err := decodeCoachJSON(completion.Choices[0].Message.Content)
+	coach, err := decodeCoachJSON(content)
 	if err != nil {
-		return AICoachResponse{}, err
+		return AICoachResponse{}, fmt.Errorf("openrouter model %q: %w", model, err)
 	}
 
-	return sanitizeCoachResponse(coach), nil
+	sanitized := sanitizeCoachResponse(coach)
+	if !hasDecodedCoachContent(sanitized) {
+		return AICoachResponse{}, fmt.Errorf("openrouter model %q returned no usable coach content", model)
+	}
+
+	return sanitized, nil
 }
 
 type openRouterChatRequest struct {
@@ -176,6 +192,29 @@ type openRouterChatResponse struct {
 	Choices []struct {
 		Message openRouterMessage `json:"message"`
 	} `json:"choices"`
+}
+
+const aiCoachJSONTemplate = `{"insights":[{"title":"","insight":"","evidence":"","confidence":80}],"profileNarrative":{"strengths":[{"title":"","detail":"","evidence":"","confidence":80},{"title":"","detail":"","evidence":"","confidence":80}],"weaknesses":[{"title":"","detail":"","evidence":"","confidence":80},{"title":"","detail":"","evidence":"","confidence":80}],"behaviorPatterns":[{"title":"","detail":"","evidence":"","confidence":80},{"title":"","detail":"","evidence":"","confidence":80}]},"flexCard":{"title":"","trait":"","tagline":""},"recommendations":[{"id":"ai-coach-primary","priority":"high","title":"","reason":"","actions":["",""],"confidence":80}]}`
+
+func buildAICoachPrompt(payload []byte) string {
+	return fmt.Sprintf(`Fill this JSON object with concise coach text from the deterministic payload. Keep the same keys and array sizes. Return JSON only. Do not copy the empty placeholder strings.
+
+Rules:
+- Use only payload facts and numbers.
+- Every evidence string must include at least one number.
+- confidence must be a number from 0 to 100.
+- priority must be high, medium, or low.
+- Keep all string values on one line.
+- flexCard only polishes title, trait, and tagline; never change scores, photo, platform, badges, or metric values.
+- In leetcode mode, write as a DSA/interview-pattern coach and prioritize modeFocus weights.
+- In codeforces mode, write as a competitive-programming contest coach and prioritize modeFocus weights.
+- In aggregate mode, combine platform signals according to included evidence and confidence.
+
+JSON object:
+%s
+
+Payload:
+%s`, aiCoachJSONTemplate, string(payload))
 }
 
 type aiPromptPayload struct {
@@ -283,76 +322,6 @@ func trimFlexCardForAI(card FlexCard) FlexCard {
 	card.PhotoAlt = ""
 	card.AccentColor = ""
 	return card
-}
-
-func decodeCoachJSON(content string) (AICoachResponse, error) {
-	content = strings.TrimSpace(content)
-	content = strings.TrimPrefix(content, "```json")
-	content = strings.TrimPrefix(content, "```")
-	content = strings.TrimSuffix(content, "```")
-	content = strings.TrimSpace(content)
-	if start := strings.Index(content, "{"); start >= 0 {
-		if end := strings.LastIndex(content, "}"); end > start {
-			content = content[start : end+1]
-		}
-	}
-
-	var coach AICoachResponse
-	if err := json.Unmarshal([]byte(content), &coach); err != nil {
-		repaired := escapeJSONControlCharsInStrings(content)
-		if repairErr := json.Unmarshal([]byte(repaired), &coach); repairErr == nil {
-			return coach, nil
-		}
-		return AICoachResponse{}, fmt.Errorf("decode ai coach json: %w", err)
-	}
-
-	return coach, nil
-}
-
-func escapeJSONControlCharsInStrings(content string) string {
-	var builder strings.Builder
-	builder.Grow(len(content))
-
-	inString := false
-	escaped := false
-	for _, char := range content {
-		if !inString {
-			builder.WriteRune(char)
-			if char == '"' {
-				inString = true
-			}
-			continue
-		}
-
-		if escaped {
-			builder.WriteRune(char)
-			escaped = false
-			continue
-		}
-
-		switch char {
-		case '\\':
-			builder.WriteRune(char)
-			escaped = true
-		case '"':
-			builder.WriteRune(char)
-			inString = false
-		case '\n':
-			builder.WriteString(`\n`)
-		case '\r':
-			builder.WriteString(`\r`)
-		case '\t':
-			builder.WriteString(`\t`)
-		default:
-			if char < 0x20 {
-				builder.WriteString(fmt.Sprintf(`\u%04x`, char))
-			} else {
-				builder.WriteRune(char)
-			}
-		}
-	}
-
-	return builder.String()
 }
 
 func sanitizeCoachResponse(coach AICoachResponse) AICoachResponse {

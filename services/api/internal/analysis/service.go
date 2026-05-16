@@ -200,7 +200,7 @@ func (s *Service) applyAICoach(ctx context.Context, result *ProfileAnalysisRespo
 		return
 	}
 
-	coachCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	coachCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 
 	coach, err := s.coach.GenerateCoach(coachCtx, result)

@@ -339,6 +339,65 @@ line two",
 	}
 }
 
+func TestDecodeCoachJSONCoercesSchemaAdjacentOpenRouterOutput(t *testing.T) {
+	coach, err := decodeCoachJSON(`{
+		"insights": {
+			"overallPerformance": "You have solved 757 problems with a current rating of 1619."
+		},
+		"profileNarrative": {
+			"strengths": [
+				"Strong proficiency in Math with 82 solved problems.",
+				"High volume is visible from 757 total solves."
+			],
+			"weaknesses": [
+				"No solved problems in Heap: 0 solved vs 10 expected.",
+				"Only 10 active days in the last 30 days."
+			],
+			"behaviorPatterns": [
+				"Practice appears bursty with 10 active days in 30.",
+				"Rating growth is modest at +30 over 90 days."
+			]
+		},
+		"flexCard": {
+			"title": "Math Maestro",
+			"trait": "Pattern Brain",
+			"tagline": "757 solved and 1619 rating with a clear consistency gap."
+		},
+		"recommendations": [
+			"Allocate focused sessions on Heap to close the 0 vs 10 expected gap."
+		]
+	}`)
+	if err != nil {
+		t.Fatalf("expected decoder to coerce schema-adjacent AI output, got %v", err)
+	}
+
+	sanitized := sanitizeCoachResponse(coach)
+	if len(sanitized.Insights) != 1 || sanitized.Insights[0].Title != "Overall Performance" {
+		t.Fatalf("expected coerced insight, got %#v", sanitized.Insights)
+	}
+	if len(sanitized.ProfileNarrative.Strengths) != 2 || len(sanitized.ProfileNarrative.Weaknesses) != 2 || len(sanitized.ProfileNarrative.BehaviorPatterns) != 2 {
+		t.Fatalf("expected coerced narrative items, got %#v", sanitized.ProfileNarrative)
+	}
+	if sanitized.FlexCard.Title != "Math Maestro" || sanitized.FlexCard.Trait != "Pattern Brain" {
+		t.Fatalf("expected flex card copy to be preserved, got %#v", sanitized.FlexCard)
+	}
+	if len(sanitized.Recommendations) != 1 || len(sanitized.Recommendations[0].Actions) == 0 {
+		t.Fatalf("expected coerced recommendation, got %#v", sanitized.Recommendations)
+	}
+}
+
+func TestOpenRouterCoachProviderModelOrderDeduplicatesFallbacks(t *testing.T) {
+	provider := NewOpenRouterCoachProvider("test-key", "deepseek/deepseek-v4-flash:free", nil)
+	models := provider.coachModelOrder()
+
+	if len(models) != 2 {
+		t.Fatalf("expected primary plus one deduplicated fallback, got %#v", models)
+	}
+	if models[0] != "deepseek/deepseek-v4-flash:free" || models[1] != "openai/gpt-oss-20b:free" {
+		t.Fatalf("unexpected model order: %#v", models)
+	}
+}
+
 func TestApplyAICoachDoesNotOverwritePersistedFlexCard(t *testing.T) {
 	result := &ProfileAnalysisResponse{
 		FlexCard: FlexCard{
