@@ -386,6 +386,33 @@ func TestDecodeCoachJSONCoercesSchemaAdjacentOpenRouterOutput(t *testing.T) {
 	}
 }
 
+func TestSanitizeCoachResponseKeepsTwoInsightsAndThreeRecommendations(t *testing.T) {
+	coach := AICoachResponse{
+		Insights: []AIInsight{
+			{Title: "First", Insight: "First insight", Evidence: "1 signal", Confidence: 80},
+			{Title: "Second", Insight: "Second insight", Evidence: "2 signal", Confidence: 80},
+			{Title: "Third", Insight: "Third insight", Evidence: "3 signal", Confidence: 80},
+		},
+		Recommendations: []AnalysisRecommendation{
+			{ID: "primary", Priority: "high", Title: "One", Reason: "Reason 1", Actions: []string{"Action 1"}, Confidence: 80},
+			{ID: "secondary", Priority: "medium", Title: "Two", Reason: "Reason 2", Actions: []string{"Action 2"}, Confidence: 80},
+			{ID: "tertiary", Priority: "low", Title: "Three", Reason: "Reason 3", Actions: []string{"Action 3"}, Confidence: 80},
+			{ID: "extra", Priority: "low", Title: "Four", Reason: "Reason 4", Actions: []string{"Action 4"}, Confidence: 80},
+		},
+	}
+
+	sanitized := sanitizeCoachResponse(coach)
+	if len(sanitized.Insights) != 2 {
+		t.Fatalf("expected two insights, got %#v", sanitized.Insights)
+	}
+	if len(sanitized.Recommendations) != 3 {
+		t.Fatalf("expected three recommendations, got %#v", sanitized.Recommendations)
+	}
+	if sanitized.Recommendations[0].ID != "ai-primary" || sanitized.Recommendations[2].ID != "ai-tertiary" {
+		t.Fatalf("expected recommendation ids to be normalized, got %#v", sanitized.Recommendations)
+	}
+}
+
 func TestOpenRouterCoachProviderModelOrderDeduplicatesFallbacks(t *testing.T) {
 	provider := NewOpenRouterCoachProvider("test-key", "deepseek/deepseek-v4-flash:free", nil)
 	models := provider.coachModelOrder()

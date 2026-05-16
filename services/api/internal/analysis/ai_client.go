@@ -13,6 +13,8 @@ import (
 )
 
 const openRouterChatCompletionsURL = "https://openrouter.ai/api/v1/chat/completions"
+const maxAIInsights = 2
+const maxAIRecommendations = 3
 
 var openRouterFallbackCoachModels = []string{
 	"deepseek/deepseek-v4-flash:free",
@@ -114,7 +116,7 @@ func (provider *OpenRouterCoachProvider) generateCoachWithModel(ctx context.Cont
 	requestBody, err := json.Marshal(openRouterChatRequest{
 		Model:          model,
 		Temperature:    0.2,
-		MaxTokens:      1600,
+		MaxTokens:      2200,
 		ResponseFormat: openRouterResponseFormat{Type: "json_object"},
 		Messages: []openRouterMessage{
 			{
@@ -211,7 +213,7 @@ type openRouterChatResponse struct {
 	} `json:"choices"`
 }
 
-const aiCoachJSONTemplate = `{"insights":[{"title":"","insight":"","evidence":"","confidence":80}],"profileNarrative":{"strengths":[{"title":"","detail":"","evidence":"","confidence":80},{"title":"","detail":"","evidence":"","confidence":80}],"weaknesses":[{"title":"","detail":"","evidence":"","confidence":80},{"title":"","detail":"","evidence":"","confidence":80}],"behaviorPatterns":[{"title":"","detail":"","evidence":"","confidence":80},{"title":"","detail":"","evidence":"","confidence":80}]},"flexCard":{"title":"","trait":"","tagline":""},"recommendations":[{"id":"ai-coach-primary","priority":"high","title":"","reason":"","actions":["",""],"confidence":80}]}`
+const aiCoachJSONTemplate = `{"insights":[{"title":"","insight":"","evidence":"","confidence":80},{"title":"","insight":"","evidence":"","confidence":80}],"profileNarrative":{"strengths":[{"title":"","detail":"","evidence":"","confidence":80},{"title":"","detail":"","evidence":"","confidence":80}],"weaknesses":[{"title":"","detail":"","evidence":"","confidence":80},{"title":"","detail":"","evidence":"","confidence":80}],"behaviorPatterns":[{"title":"","detail":"","evidence":"","confidence":80},{"title":"","detail":"","evidence":"","confidence":80}]},"flexCard":{"title":"","trait":"","tagline":""},"recommendations":[{"id":"ai-coach-primary","priority":"high","title":"","reason":"","actions":["",""],"confidence":80},{"id":"ai-coach-secondary","priority":"medium","title":"","reason":"","actions":["",""],"confidence":80},{"id":"ai-coach-tertiary","priority":"low","title":"","reason":"","actions":["",""],"confidence":80}]}`
 
 func buildAICoachPrompt(payload []byte) string {
 	return fmt.Sprintf(`Fill this JSON object with concise coach text from the deterministic payload. Keep the same keys and array sizes. Return JSON only. Do not copy the empty placeholder strings.
@@ -342,7 +344,7 @@ func trimFlexCardForAI(card FlexCard) FlexCard {
 }
 
 func sanitizeCoachResponse(coach AICoachResponse) AICoachResponse {
-	insights := make([]AIInsight, 0, min(len(coach.Insights), 1))
+	insights := make([]AIInsight, 0, min(len(coach.Insights), maxAIInsights))
 	for _, insight := range coach.Insights {
 		insight.Title = trimToLength(strings.TrimSpace(insight.Title), 80)
 		insight.Insight = trimToLength(strings.TrimSpace(insight.Insight), 280)
@@ -352,12 +354,12 @@ func sanitizeCoachResponse(coach AICoachResponse) AICoachResponse {
 			continue
 		}
 		insights = append(insights, insight)
-		if len(insights) == 1 {
+		if len(insights) == maxAIInsights {
 			break
 		}
 	}
 
-	recommendations := make([]AnalysisRecommendation, 0, min(len(coach.Recommendations), 1))
+	recommendations := make([]AnalysisRecommendation, 0, min(len(coach.Recommendations), maxAIRecommendations))
 	for _, recommendation := range coach.Recommendations {
 		recommendation.ID = normalizeAIRecommendationID(recommendation.ID)
 		recommendation.Priority = normalizePriority(recommendation.Priority)
@@ -369,7 +371,7 @@ func sanitizeCoachResponse(coach AICoachResponse) AICoachResponse {
 			continue
 		}
 		recommendations = append(recommendations, recommendation)
-		if len(recommendations) == 1 {
+		if len(recommendations) == maxAIRecommendations {
 			break
 		}
 	}
