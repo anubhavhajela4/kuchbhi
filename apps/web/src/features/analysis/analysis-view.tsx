@@ -50,12 +50,17 @@ type SelectedTopicSignal = {
 
 const analysisModes: Array<{ value: AnalysisMode; label: string; detail: string }> = [
   { value: "all", label: "Aggregate", detail: "All synced platforms" },
-  { value: "leetcode", label: "LeetCode", detail: "DSA focused" },
-  { value: "codeforces", label: "Codeforces", detail: "CP focused" },
+  { value: "leetcode", label: "LeetCode", detail: "DSA only" },
+  { value: "codeforces", label: "Codeforces", detail: "CP contest" },
 ];
 
-export function AnalysisView() {
-  const [mode, setMode] = useState<AnalysisMode>("all");
+const analysisRouteByMode: Record<AnalysisMode, string> = {
+  all: "/analysis",
+  leetcode: "/analysis/lc",
+  codeforces: "/analysis/cf",
+};
+
+export function AnalysisView({ mode = "all" }: { mode?: AnalysisMode }) {
   const [analysis, setAnalysis] = useState<ProfileAnalysisResponse | null>(null);
   const [selectedTopic, setSelectedTopic] = useState<SelectedTopicSignal | null>(null);
   const [showFlexCard, setShowFlexCard] = useState(false);
@@ -128,12 +133,12 @@ export function AnalysisView() {
               deterministic profile analysis
             </p>
             <h1 className="mt-3 text-4xl font-semibold tracking-tight md:text-5xl">
-              Training signal report
+              {analysisPageTitle(mode)}
             </h1>
             <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">
               {analysis.focus}
             </p>
-            <ModeTabs mode={mode} onChange={setMode} />
+            <ModeLinks mode={mode} />
           </div>
           <HeroSidePanel analysis={analysis} onOpenFlexCard={() => setShowFlexCard(true)} />
         </div>
@@ -150,6 +155,14 @@ export function AnalysisView() {
           <MetricCard tone="violet" label="Active days" value={analysis.overview.activeDays30} detail="Unique active dates in the last 30 days" />
           <MetricCard tone="amber" label="Speed" value={`${analysis.overview.solveVelocity30}/day`} detail={`${analysis.overview.submissionVelocity} submissions/day`} />
         </div>
+
+        {mode === "leetcode" ? (
+          <LeetCodeFocusSection analysis={analysis} />
+        ) : null}
+
+        {mode === "codeforces" ? (
+          <CodeforcesFocusSection analysis={analysis} />
+        ) : null}
 
         <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start">
           <BenchmarkPanel benchmark={analysis.benchmark} />
@@ -253,31 +266,35 @@ export function AnalysisView() {
   );
 }
 
-function ModeTabs({
-  mode,
-  onChange,
-}: {
-  mode: AnalysisMode;
-  onChange: (mode: AnalysisMode) => void;
-}) {
+function analysisPageTitle(mode: AnalysisMode) {
+  switch (mode) {
+    case "leetcode":
+      return "DSA pattern analysis";
+    case "codeforces":
+      return "CP contest analysis";
+    default:
+      return "Training signal report";
+  }
+}
+
+function ModeLinks({ mode }: { mode: AnalysisMode }) {
   return (
     <div className="mt-6 flex flex-wrap gap-2 rounded-xl border border-white/10 bg-black/25 p-2">
       {analysisModes.map((item) => (
-        <button
+        <Link
           className={`rounded-lg px-4 py-3 text-left transition ${
             mode === item.value
               ? "bg-primary text-primary-foreground shadow-glow"
-              : "bg-white/[0.03] text-muted-foreground hover:bg-white/[0.06] hover:text-foreground"
+            : "bg-white/[0.03] text-muted-foreground hover:bg-white/[0.06] hover:text-foreground"
           }`}
+          href={analysisRouteByMode[item.value]}
           key={item.value}
-          onClick={() => onChange(item.value)}
-          type="button"
         >
           <span className="block text-sm font-semibold">{item.label}</span>
           <span className="mt-1 block font-mono text-[10px] uppercase opacity-75">
             {item.detail}
           </span>
-        </button>
+        </Link>
       ))}
     </div>
   );
@@ -528,6 +545,304 @@ const fallbackFlexCard: FlexCard = {
   ],
   source: "deterministic",
 };
+
+const dsaPatternChecklist = [
+  { label: "Arrays", aliases: ["arrays", "array"] },
+  { label: "Strings", aliases: ["strings", "string"] },
+  { label: "Hash Table", aliases: ["hash table", "hashmap", "hash map"] },
+  { label: "Two Pointers", aliases: ["two pointers"] },
+  { label: "Sliding Window", aliases: ["sliding window"] },
+  { label: "Binary Search", aliases: ["binary search"] },
+  { label: "Trees", aliases: ["trees", "tree"] },
+  { label: "Graphs", aliases: ["graphs", "graph"] },
+  { label: "Dynamic Programming", aliases: ["dynamic programming", "dp"] },
+  { label: "Heap", aliases: ["heap", "priority queue"] },
+  { label: "Greedy", aliases: ["greedy"] },
+  { label: "Data Structures", aliases: ["data structures", "stack", "queue", "linked list"] },
+];
+
+const cpTagChecklist = [
+  { label: "Implementation", aliases: ["implementation"], weight: "3x" },
+  { label: "Math", aliases: ["math", "number theory", "combinatorics"], weight: "3x" },
+  { label: "Greedy", aliases: ["greedy"], weight: "3x" },
+  { label: "Constructive", aliases: ["constructive algorithms", "constructive"], weight: "2x" },
+  { label: "Binary Search", aliases: ["binary search"], weight: "2x" },
+  { label: "Dynamic Programming", aliases: ["dynamic programming", "dp"], weight: "1x" },
+  { label: "Graphs", aliases: ["graphs", "graph"], weight: "1x" },
+  { label: "Data Structures", aliases: ["data structures"], weight: "1x" },
+];
+
+function LeetCodeFocusSection({ analysis }: { analysis: ProfileAnalysisResponse }) {
+  const mediumHard = analysis.difficultyAnalysis.mediumSolved + analysis.difficultyAnalysis.hardSolved;
+  const mediumHardShare = Math.round(ratioPercent(mediumHard, Math.max(1, analysis.overview.totalSolved)));
+  const volumeScore = clampUiScore(Math.round((Math.min(analysis.overview.totalSolved, 450) / 450) * 100));
+  const coverageScore = clampUiScore(Math.round(analysis.benchmark.coreCoverage));
+  const dsaScore = clampUiScore(Math.round(volumeScore * 0.38 + coverageScore * 0.27 + mediumHardShare * 0.2 + analysis.consistency.score * 0.15));
+  const coveredPatterns = dsaPatternChecklist.filter((topic) => topicStatus(analysis, topic.aliases).state !== "gap").length;
+
+  return (
+    <section className="grid gap-6 xl:grid-cols-[1.05fr_0.95fr]">
+      <div className="rounded-xl border border-orange-300/20 bg-[linear-gradient(135deg,rgba(245,166,35,0.12),rgba(5,5,5,0.34))] p-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <SectionHeader icon={Brain} eyebrow="leetcode dsa readout" title="Pattern readiness" />
+          <DomainScorePill color="#f5a623" label="DSA score" score={dsaScore} />
+        </div>
+        <div className="mt-5 grid gap-3 sm:grid-cols-4">
+          <DomainStat label="Question volume" value={analysis.overview.totalSolved} detail="Primary DSA signal" color="#f5a623" />
+          <DomainStat label="Medium+ hard" value={mediumHard} detail={`${mediumHardShare}% above easy`} color="#ffb454" />
+          <DomainStat label="Pattern coverage" value={`${coveredPatterns}/12`} detail={`${coverageScore}% benchmark`} color="#64f4ac" />
+          <DomainStat label="Practice rhythm" value={analysis.consistency.activeDays30} detail="Active days, 30d" color="#2fd9f4" />
+        </div>
+        <div className="mt-5 grid gap-3 md:grid-cols-[0.9fr_1.1fr]">
+          <WeightageCard
+            items={[
+              { label: "Solved volume", value: 38, color: "#f5a623" },
+              { label: "Pattern coverage", value: 27, color: "#64f4ac" },
+              { label: "Medium/hard depth", value: 20, color: "#ffb454" },
+              { label: "Consistency", value: 15, color: "#2fd9f4" },
+            ]}
+            note="LeetCode analysis intentionally gives problem amount and DSA pattern coverage more weight than contest/rating."
+            title="DSA weighting"
+          />
+          <ModeInsightCard
+            color="#f5a623"
+            eyebrow="ai dsa coach"
+            fallback="AI context will focus only on DSA patterns, solved volume, variety, consistency, and medium/hard conversion."
+            insight={analysis.aiInsights[0]}
+          />
+        </div>
+      </div>
+
+      <TopicChecklistPanel
+        color="#f5a623"
+        items={dsaPatternChecklist.map((topic) => ({
+          ...topicStatus(analysis, topic.aliases),
+          label: topic.label,
+          weight: "DSA",
+        }))}
+        title="Standard DSA variety"
+        subtitle="Coverage across common interview and DSA pattern families."
+      />
+    </section>
+  );
+}
+
+function CodeforcesFocusSection({ analysis }: { analysis: ProfileAnalysisResponse }) {
+  const codeforcesRating = analysis.ratingAnalysis.byPlatform.find((item) => item.platform === "codeforces");
+  const currentRating = codeforcesRating?.currentRating ?? analysis.ratingAnalysis.currentRating ?? null;
+  const contestCount = codeforcesRating?.contestCount ?? 0;
+  const ratingScore = currentRating ? clampUiScore(Math.round(((currentRating - 800) / 1200) * 100)) : 0;
+  const accuracyScore = clampUiScore(Math.round(analysis.overview.acceptanceRate30));
+  const cpTagScore = weightedCPTagCoverage(analysis);
+  const cpScore = clampUiScore(Math.round(ratingScore * 0.34 + analysis.velocity.score * 0.24 + accuracyScore * 0.2 + cpTagScore * 0.12 + analysis.consistency.score * 0.1));
+
+  return (
+    <section className="grid gap-6 xl:grid-cols-[1.05fr_0.95fr]">
+      <div className="rounded-xl border border-blue-300/20 bg-[linear-gradient(135deg,rgba(173,198,255,0.13),rgba(5,5,5,0.34))] p-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <SectionHeader icon={Target} eyebrow="codeforces cp readout" title="Contest pressure signal" />
+          <DomainScorePill color="#adc6ff" label="CP score" score={cpScore} />
+        </div>
+        <div className="mt-5 grid gap-3 sm:grid-cols-4">
+          <DomainStat label="Rating" value={currentRating ?? "Unrated"} detail={`${contestCount} rated events`} color="#adc6ff" />
+          <DomainStat label="90d rating" value={analysis.ratingAnalysis.change90Days > 0 ? `+${analysis.ratingAnalysis.change90Days}` : analysis.ratingAnalysis.change90Days} detail={analysis.ratingAnalysis.momentum} color="#ddb7ff" />
+          <DomainStat label="Speed" value={`${analysis.velocity.acceptedPerActiveDay30}/day`} detail="Accepted per active day" color="#2fd9f4" />
+          <DomainStat label="Accuracy" value={`${analysis.overview.acceptanceRate30}%`} detail="Recent acceptance" color="#64f4ac" />
+        </div>
+        <div className="mt-5 grid gap-3 md:grid-cols-[0.9fr_1.1fr]">
+          <WeightageCard
+            items={[
+              { label: "Rating/contests", value: 34, color: "#adc6ff" },
+              { label: "Speed", value: 24, color: "#2fd9f4" },
+              { label: "Accuracy", value: 20, color: "#64f4ac" },
+              { label: "CP tags", value: 12, color: "#ffb454" },
+              { label: "Consistency", value: 10, color: "#ddb7ff" },
+            ]}
+            note="Codeforces analysis prioritizes contest pressure: rating, speed, accuracy, and high-frequency CP tags."
+            title="CP weighting"
+          />
+          <ModeInsightCard
+            color="#adc6ff"
+            eyebrow="ai cp coach"
+            fallback="AI context will answer as a competitive-programming coach, prioritizing rating, contests, speed, accuracy, and upsolving."
+            insight={analysis.aiInsights[0]}
+          />
+        </div>
+      </div>
+
+      <TopicChecklistPanel
+        color="#adc6ff"
+        items={cpTagChecklist.map((topic) => ({
+          ...topicStatus(analysis, topic.aliases),
+          label: topic.label,
+          weight: topic.weight,
+        }))}
+        title="CP priority tags"
+        subtitle="Implementation, math, and greedy are weighted highest for Codeforces-style performance."
+      />
+    </section>
+  );
+}
+
+function DomainScorePill({
+  color,
+  label,
+  score,
+}: {
+  color: string;
+  label: string;
+  score: number;
+}) {
+  return (
+    <div className="rounded-xl border border-white/10 bg-black/25 px-4 py-3 text-right">
+      <p className="font-mono text-[10px] uppercase text-muted-foreground">{label}</p>
+      <p className="mt-1 text-4xl font-semibold" style={{ color }}>
+        {score}
+      </p>
+    </div>
+  );
+}
+
+function DomainStat({
+  color,
+  detail,
+  label,
+  value,
+}: {
+  color: string;
+  detail: string;
+  label: string;
+  value: number | string;
+}) {
+  return (
+    <div className="rounded-lg border border-white/10 bg-black/25 p-3">
+      <p className="font-mono text-[9px] uppercase text-muted-foreground">{label}</p>
+      <p className="mt-2 text-xl font-semibold" style={{ color }}>{value}</p>
+      <p className="mt-1 text-[11px] leading-4 text-muted-foreground">{detail}</p>
+    </div>
+  );
+}
+
+function WeightageCard({
+  items,
+  note,
+  title,
+}: {
+  items: Array<{ label: string; value: number; color: string }>;
+  note: string;
+  title: string;
+}) {
+  return (
+    <div className="rounded-lg border border-white/10 bg-black/25 p-4">
+      <p className="font-mono text-[10px] uppercase text-tertiary">{title}</p>
+      <div className="mt-3 grid gap-2">
+        {items.map((item) => (
+          <div className="grid grid-cols-[105px_1fr_32px] items-center gap-2" key={item.label}>
+            <span className="truncate text-xs text-muted-foreground">{item.label}</span>
+            <span className="h-2 overflow-hidden rounded-full bg-white/10">
+              <span className="block h-full rounded-full" style={{ width: `${item.value}%`, backgroundColor: item.color }} />
+            </span>
+            <span className="text-right font-mono text-[9px] text-muted-foreground">{item.value}%</span>
+          </div>
+        ))}
+      </div>
+      <p className="mt-3 text-[11px] leading-5 text-muted-foreground">{note}</p>
+    </div>
+  );
+}
+
+function ModeInsightCard({
+  color,
+  eyebrow,
+  fallback,
+  insight,
+}: {
+  color: string;
+  eyebrow: string;
+  fallback: string;
+  insight?: AIInsight;
+}) {
+  return (
+    <div className="rounded-lg border border-white/10 bg-black/25 p-4">
+      <div className="flex items-center justify-between gap-3">
+        <p className="font-mono text-[10px] uppercase" style={{ color }}>{eyebrow}</p>
+        {insight ? (
+          <span className="font-mono text-[9px] text-muted-foreground">{insight.confidence}%</span>
+        ) : null}
+      </div>
+      {insight ? (
+        <>
+          <h3 className="mt-2 text-sm font-semibold">{insight.title}</h3>
+          <p className="mt-2 line-clamp-3 text-xs leading-5 text-muted-foreground">{insight.insight}</p>
+          <p className="mt-2 border-l pl-3 text-[11px] leading-5 text-muted-foreground" style={{ borderColor: color }}>
+            {insight.evidence}
+          </p>
+        </>
+      ) : (
+        <p className="mt-2 text-xs leading-5 text-muted-foreground">{fallback}</p>
+      )}
+    </div>
+  );
+}
+
+function TopicChecklistPanel({
+  color,
+  items,
+  subtitle,
+  title,
+}: {
+  color: string;
+  items: Array<{ label: string; solved: number; expected: number; state: string; weight: string }>;
+  subtitle: string;
+  title: string;
+}) {
+  const covered = items.filter((item) => item.state === "covered").length;
+  const watched = items.filter((item) => item.state === "watch").length;
+  const gaps = items.filter((item) => item.state === "gap").length;
+
+  return (
+    <div className="rounded-xl border border-white/10 bg-black/25 p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="font-mono text-[10px] uppercase" style={{ color }}>{title}</p>
+          <h3 className="mt-1 text-xl font-semibold">{covered} covered, {gaps} gaps</h3>
+          <p className="mt-2 text-xs leading-5 text-muted-foreground">{subtitle}</p>
+        </div>
+        <div className="rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-right">
+          <p className="text-lg font-semibold" style={{ color }}>{covered}/{items.length}</p>
+          <p className="font-mono text-[9px] uppercase text-muted-foreground">{watched} watch</p>
+        </div>
+      </div>
+      <div className="mt-4 grid gap-2 sm:grid-cols-2">
+        {items.map((item) => (
+          <div className="rounded-lg border border-white/10 bg-black/25 p-3" key={item.label}>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-sm font-semibold">{item.label}</p>
+              <span className={`rounded-full px-2 py-1 font-mono text-[8px] uppercase ${topicStateClass(item.state)}`}>
+                {item.state}
+              </span>
+            </div>
+            <div className="mt-2 flex items-center justify-between gap-3">
+              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
+                <div
+                  className="h-full rounded-full"
+                  style={{
+                    width: `${Math.min(100, Math.max(6, ratioPercent(item.solved, Math.max(1, item.expected))))}%`,
+                    backgroundColor: topicStateColor(item.state, color),
+                  }}
+                />
+              </div>
+              <span className="font-mono text-[9px] text-muted-foreground">
+                {item.solved}/{item.expected || "-"}
+              </span>
+            </div>
+            <p className="mt-2 font-mono text-[8px] uppercase text-muted-foreground">weight {item.weight}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function HeroSignalPanel({ analysis }: { analysis: ProfileAnalysisResponse }) {
   const primaryRating = analysis.ratingAnalysis.currentRating ?? "Unrated";
@@ -1441,6 +1756,118 @@ function PlatformCard({ platform }: { platform: PlatformAnalysis }) {
       </div>
     </div>
   );
+}
+
+function topicStatus(analysis: ProfileAnalysisResponse, aliases: string[]) {
+  const signals = [
+    ...analysis.topicAnalysis.strong,
+    ...analysis.topicAnalysis.weak,
+    ...analysis.topicAnalysis.gaps,
+  ];
+  const signal = signals.find((item) => topicMatches(item.topic, aliases));
+  if (signal) {
+    return {
+      solved: signal.solved,
+      expected: signal.expectedSolved,
+      state: statusToTopicState(signal.status),
+    };
+  }
+
+  const benchmark = analysis.benchmark.topics.find((item) => topicMatches(item.topic, aliases));
+  if (benchmark) {
+    return {
+      solved: benchmark.actualSolved,
+      expected: benchmark.expectedSolved,
+      state: statusToTopicState(benchmark.status),
+    };
+  }
+
+  const topTopic = analysis.platformBreakdown
+    .flatMap((platform) => platform.topTopics)
+    .find((item) => topicMatches(item.name, aliases));
+  if (topTopic) {
+    return {
+      solved: topTopic.solved,
+      expected: Math.max(5, topTopic.solved),
+      state: topTopic.solved > 0 ? "covered" : "gap",
+    };
+  }
+
+  return { solved: 0, expected: 5, state: "gap" };
+}
+
+function weightedCPTagCoverage(analysis: ProfileAnalysisResponse) {
+  let earned = 0;
+  let possible = 0;
+
+  for (const topic of cpTagChecklist) {
+    const weight = Number.parseInt(topic.weight, 10) || 1;
+    const status = topicStatus(analysis, topic.aliases);
+    possible += weight;
+    if (status.state === "covered") {
+      earned += weight;
+    } else if (status.state === "watch") {
+      earned += weight * 0.5;
+    }
+  }
+
+  return ratioPercent(earned, possible);
+}
+
+function topicMatches(topic: string, aliases: string[]) {
+  const normalizedTopic = normalizeTopicName(topic);
+  return aliases.some((alias) => {
+    const normalizedAlias = normalizeTopicName(alias);
+    return normalizedTopic === normalizedAlias || normalizedTopic.includes(normalizedAlias) || normalizedAlias.includes(normalizedTopic);
+  });
+}
+
+function statusToTopicState(status: string) {
+  switch (status) {
+    case "ahead":
+    case "on_track":
+      return "covered";
+    case "watch":
+    case "weak":
+      return "watch";
+    default:
+      return "gap";
+  }
+}
+
+function topicStateClass(state: string) {
+  switch (state) {
+    case "covered":
+      return "border border-emerald-300/25 bg-emerald-300/10 text-emerald-200";
+    case "watch":
+      return "border border-yellow-300/25 bg-yellow-300/10 text-yellow-100";
+    default:
+      return "border border-red-300/25 bg-red-300/10 text-red-100";
+  }
+}
+
+function topicStateColor(state: string, fallback: string) {
+  switch (state) {
+    case "covered":
+      return "#64f4ac";
+    case "watch":
+      return "#ffb454";
+    case "gap":
+      return "#ff6b6b";
+    default:
+      return fallback;
+  }
+}
+
+function ratioPercent(numerator: number, denominator: number) {
+  if (denominator <= 0) {
+    return 0;
+  }
+  return Math.round((numerator / denominator) * 100);
+}
+
+function clampUiScore(value: number) {
+  return Math.max(0, Math.min(100, value));
 }
 
 function statusLabel(status: string) {

@@ -98,8 +98,8 @@ Rules:
 - flexCard should only polish the persona copy; do not change scores, rank, photo, or metric values.
 - Keep flexCard title and trait under 24 characters each, and tagline under 120 characters.
 - Do not claim missed contests unless contest/rating evidence supports that; when uncertain, say rated contest signal is thin or stale.
-- For leetcode mode, make the recommendation DSA-pattern focused.
-- For codeforces mode, make it contest/upsolving focused.
+- For leetcode mode, answer as a DSA/interview-pattern coach only. Give solved volume, standard pattern variety, medium/hard conversion, and consistency more weight than contest or rating. Do not frame LeetCode as CP.
+- For codeforces mode, answer as a competitive-programming contest coach. Give rating, contest signal, speed, accuracy, implementation, math, greedy, constructive, binary search, and upsolving more weight than interview-style DSA breadth.
 - For aggregate mode, combine LeetCode and Codeforces signals and avoid over-weighting CodeChef.
 - Every evidence field must include at least one number from the payload.
 - Keep profileNarrative detail fields under 140 characters.

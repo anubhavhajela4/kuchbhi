@@ -1242,10 +1242,16 @@ func buildSkillScores(result *ProfileAnalysisResponse) []SkillScore {
 	if result.Mode == "leetcode" {
 		return []SkillScore{
 			{
-				Name:   "DSA breadth",
-				Score:  clampInt((len(result.TopicAnalysis.Strong)+len(result.TopicAnalysis.Weak))*14-len(result.TopicAnalysis.Gaps)*6, 0, 100),
-				Value:  fmt.Sprintf("%d topics", len(result.TopicAnalysis.Strong)+len(result.TopicAnalysis.Weak)),
-				Detail: "Breadth across LeetCode topic buckets.",
+				Name:   "Question volume",
+				Score:  clampInt(int(math.Round((float64(min(result.Overview.TotalSolved, 450))/450.0)*100)), 0, 100),
+				Value:  fmt.Sprintf("%d solved", result.Overview.TotalSolved),
+				Detail: "LeetCode DSA confidence weights solved volume heavily.",
+			},
+			{
+				Name:   "Pattern coverage",
+				Score:  clampInt(int(math.Round(result.Benchmark.CoreCoverage)), 0, 100),
+				Value:  fmt.Sprintf("%.0f%%", result.Benchmark.CoreCoverage),
+				Detail: "Coverage across standard DSA pattern families.",
 			},
 			{
 				Name:   "Medium-hard conversion",
@@ -1271,28 +1277,28 @@ func buildSkillScores(result *ProfileAnalysisResponse) []SkillScore {
 	if result.Mode == "codeforces" {
 		return []SkillScore{
 			{
-				Name:   "Rating growth",
-				Score:  result.Growth.Score,
-				Value:  fmt.Sprintf("%+d", result.Growth.RatingChange90),
-				Detail: "Codeforces rating movement in the last 90 days.",
+				Name:   "Rating pressure",
+				Score:  clampInt(int(math.Round(ratingPowerScore(result.RatingAnalysis.CurrentRating))), 0, 100),
+				Value:  optionalRatingText(result.RatingAnalysis.CurrentRating),
+				Detail: "Current Codeforces rating strength.",
 			},
 			{
-				Name:   "Contest readiness",
-				Score:  result.Consistency.Score,
-				Value:  result.Consistency.Label,
-				Detail: "Blend of active days, streak, and recent accepted volume.",
-			},
-			{
-				Name:   "Problem velocity",
+				Name:   "Contest speed",
 				Score:  result.Velocity.Score,
 				Value:  fmt.Sprintf("%.1f AC/day", result.Velocity.AcceptedPerActiveDay30),
 				Detail: "Accepted Codeforces problems per active day.",
 			},
 			{
-				Name:   "Difficulty stretch",
-				Score:  clampInt(int(math.Round(result.PlatformBreakdownMediumHardShare())), 0, 100),
-				Value:  result.DifficultyAnalysis.RecommendedBand,
-				Detail: "Evidence of medium/hard practice relative to total solved.",
+				Name:   "Accuracy",
+				Score:  clampInt(int(math.Round(result.Overview.AcceptanceRate30)), 0, 100),
+				Value:  fmt.Sprintf("%.1f%%", result.Overview.AcceptanceRate30),
+				Detail: "Recent accepted share under CP-style submissions.",
+			},
+			{
+				Name:   "CP tag pressure",
+				Score:  clampInt((len(result.TopicAnalysis.Strong)+len(result.TopicAnalysis.Weak))*16-len(result.TopicAnalysis.Gaps)*4, 0, 100),
+				Value:  fmt.Sprintf("%d signals", len(result.TopicAnalysis.Strong)+len(result.TopicAnalysis.Weak)),
+				Detail: "Implementation, math, greedy, constructive, binary search, and related contest tags.",
 			},
 		}
 	}
