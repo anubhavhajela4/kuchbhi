@@ -52,16 +52,17 @@ func (provider *OpenRouterCoachProvider) GenerateCoach(ctx context.Context, resu
 	requestBody, err := json.Marshal(openRouterChatRequest{
 		Model:          provider.model,
 		Temperature:    0.2,
-		MaxTokens:      950,
+		MaxTokens:      1200,
 		ResponseFormat: openRouterResponseFormat{Type: "json_object"},
 		Messages: []openRouterMessage{
 			{
 				Role: "system",
 				Content: strings.Join([]string{
-					"You are a competitive-programming coach for a CP analytics product.",
+					"You are a programming practice coach for a CP/DSA analytics product.",
 					"Use only the JSON metrics supplied by the application.",
 					"Return compact, specific coaching, not generic motivation.",
 					"Do not invent contests, problems, rankings, or personal facts.",
+					"Let the evidence decide the user's strengths, weaknesses, behavior, title, and recommendations.",
 					"Return valid JSON only, with no markdown fences.",
 					"Every JSON object key must be double-quoted.",
 				}, " "),
@@ -90,19 +91,19 @@ Return this exact JSON shape:
   ]
 }
 
-Rules:
+Constraints:
 - Include exactly 1 insight and exactly 1 recommendation.
-- Include 2 strengths, 2 weaknesses, and 2 behaviorPatterns.
-- Appreciate rating, math skill, CP instincts, or topic strengths when the payload supports it.
-- Criticize consistency gaps, low topic variety, bursty activity, low revisit/upsolve signal, or stale contest signal when supported.
-- flexCard should only polish the persona copy; do not change scores, rank, photo, or metric values.
+- Include exactly 2 strengths, 2 weaknesses, and 2 behaviorPatterns.
+- Choose all titles, details, behavior labels, and recommendation text from the supplied evidence. Do not force any specific topic, trait, or criticism.
+- Use modeFocus.weights, skillScores, benchmark, topicAnalysis, ratingAnalysis, consistency, velocity, and questionQuality to decide what matters most.
+- flexCard should only polish the persona copy; do not change scores, rank, photo, platform, badges, or metric values.
 - Keep flexCard title and trait under 24 characters each, and tagline under 120 characters.
-- Do not claim missed contests unless contest/rating evidence supports that; when uncertain, say rated contest signal is thin or stale.
-- For leetcode mode, answer as a DSA/interview-pattern coach only. Give solved volume, standard pattern variety, medium/hard conversion, and consistency more weight than contest or rating. Do not frame LeetCode as CP.
-- For codeforces mode, answer as a competitive-programming contest coach. Give rating, contest signal, speed, accuracy, implementation, math, greedy, constructive, binary search, and upsolving more weight than interview-style DSA breadth.
-- For aggregate mode, combine LeetCode and Codeforces signals and avoid over-weighting CodeChef.
+- For leetcode mode, answer as a DSA/interview-pattern coach only and prioritize the modeFocus weighting.
+- For codeforces mode, answer as a competitive-programming contest coach only and prioritize the modeFocus weighting.
+- For aggregate mode, combine the platform signals according to the included evidence and confidence levels.
 - Every evidence field must include at least one number from the payload.
 - Keep profileNarrative detail fields under 140 characters.
+- If evidence is thin, say the signal is thin instead of inventing a behavior.
 
 Payload:
 %s`, string(payload)),
@@ -190,6 +191,7 @@ type aiPromptPayload struct {
 	QuestionQuality    QuestionQualityAnalysis  `json:"questionQuality"`
 	ProfileNarrative   ProfileNarrative         `json:"profileNarrative"`
 	FlexCard           FlexCard                 `json:"flexCard"`
+	ModeFocus          ModeFocusAnalysis        `json:"modeFocus"`
 	SkillScores        []SkillScore             `json:"skillScores"`
 	PlatformBreakdown  []aiPlatformPromptSignal `json:"platformBreakdown"`
 }
@@ -253,6 +255,7 @@ func buildAIPromptPayload(result *ProfileAnalysisResponse) aiPromptPayload {
 		QuestionQuality:    trimQuestionQualityForAI(result.QuestionQuality),
 		ProfileNarrative:   result.ProfileNarrative,
 		FlexCard:           trimFlexCardForAI(result.FlexCard),
+		ModeFocus:          result.ModeFocus,
 		SkillScores:        result.SkillScores,
 		PlatformBreakdown:  platforms,
 	}

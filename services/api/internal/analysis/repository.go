@@ -193,6 +193,78 @@ func (r *Repository) LoadProfileAnalysisData(ctx context.Context, userID string)
 	return data, nil
 }
 
+func (r *Repository) LoadFlexCardCopy(ctx context.Context, userID string) (FlexCard, bool, error) {
+	var payload []byte
+	err := r.pool.QueryRow(ctx, `
+		SELECT summary->'flexCard'
+		FROM analysis_snapshots
+		WHERE user_id = $1
+			AND summary ? 'flexCard'
+		ORDER BY created_at DESC
+		LIMIT 1
+	`, userID).Scan(&payload)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return FlexCard{}, false, nil
+		}
+		return FlexCard{}, false, fmt.Errorf("load flex card copy: %w", err)
+	}
+
+	var card FlexCard
+	if err := json.Unmarshal(payload, &card); err != nil {
+		return FlexCard{}, false, fmt.Errorf("decode flex card copy: %w", err)
+	}
+	if !hasFlexCardCopy(card) {
+		return FlexCard{}, false, nil
+	}
+
+	return card, true, nil
+}
+
+func (r *Repository) StoreFlexCardCopy(ctx context.Context, userID string, result *ProfileAnalysisResponse) error {
+	if result == nil || !hasFlexCardCopy(result.FlexCard) {
+		return nil
+	}
+
+	summary, err := json.Marshal(map[string]FlexCard{
+		"flexCard": {
+			Title:   result.FlexCard.Title,
+			Trait:   result.FlexCard.Trait,
+			Tagline: result.FlexCard.Tagline,
+			Source:  result.FlexCard.Source,
+		},
+	})
+	if err != nil {
+		return fmt.Errorf("marshal flex card copy: %w", err)
+	}
+
+	strongTopics, err := json.Marshal(topicNames(result.TopicAnalysis.Strong))
+	if err != nil {
+		return fmt.Errorf("marshal strong topics snapshot: %w", err)
+	}
+	weakTopics, err := json.Marshal(topicNames(append(append([]TopicSignalDetail{}, result.TopicAnalysis.Weak...), result.TopicAnalysis.Gaps...)))
+	if err != nil {
+		return fmt.Errorf("marshal weak topics snapshot: %w", err)
+	}
+
+	_, err = r.pool.Exec(ctx, `
+		INSERT INTO analysis_snapshots (
+			user_id,
+			consistency_score,
+			strong_topics,
+			weak_topics,
+			recommended_difficulty,
+			summary
+		)
+		VALUES ($1, $2, $3::jsonb, $4::jsonb, $5, $6::jsonb)
+	`, userID, result.Consistency.Score, string(strongTopics), string(weakTopics), result.DifficultyAnalysis.RecommendedBand, string(summary))
+	if err != nil {
+		return fmt.Errorf("store flex card copy: %w", err)
+	}
+
+	return nil
+}
+
 func (r *Repository) loadRecentProblems(ctx context.Context, userID string, limit int) ([]analysisRecentProblem, error) {
 	if limit <= 0 {
 		limit = 25
@@ -725,19 +797,6 @@ func (r *Repository) CodeforcesSummary(ctx context.Context, userID string) (*Cod
 			AND submitted_at >= now() - interval '30 days'
 	`, userID).Scan(&response.Accepted30Days, &response.Submissions30Days); err != nil {
 		return nil, fmt.Errorf("compute codeforces 30 day summary: %w", err)
-	}
-
-	if err := r.pool.QueryRow(ctx, `
-		SELECT count(*)::int
-		FROM (
-			SELECT DISTINCT date_trunc('day', submitted_at)
-			FROM submissions
-			WHERE user_id = $1
-				AND platform = 'codeforces'
-				AND submitted_at >= now() - interval '7 days'
-		) days
-	`, userID).Scan(&response.ActiveDays7); err != nil {
-		return nil, fmt.Errorf("compute codeforces active days: %w", err)
 	}
 
 	var currentRating *int

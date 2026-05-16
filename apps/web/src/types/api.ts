@@ -137,6 +137,7 @@ export type ProfileAnalysisResponse = {
   ratingAnalysis: RatingAnalysis;
   velocity: VelocityAnalysis;
   growth: GrowthAnalysis;
+  modeFocus: ModeFocusAnalysis;
   benchmark: BenchmarkAnalysis;
   evidence: EvidenceAnalysis;
   splitComparison: SplitComparison;
@@ -241,6 +242,36 @@ export type SkillScore = {
   score: number;
   value: string;
   detail: string;
+};
+
+export type ModeFocusAnalysis = {
+  mode: "all" | Platform | string;
+  score: number;
+  stats: ModeFocusStat[];
+  weights: ModeFocusWeight[];
+  checklist: ModeFocusChecklistItem[];
+};
+
+export type ModeFocusStat = {
+  id: string;
+  value: string;
+  number: number;
+  context: string;
+};
+
+export type ModeFocusWeight = {
+  id: string;
+  weight: number;
+  context: string;
+};
+
+export type ModeFocusChecklistItem = {
+  id: string;
+  label: string;
+  solved: number;
+  expected: number;
+  state: string;
+  weight: number;
 };
 
 export type DifficultyAnalysis = {

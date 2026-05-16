@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"math"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -55,7 +54,11 @@ func (s *Service) GetProfileAnalysis(ctx context.Context, userID string, mode st
 
 	normalizedMode := normalizeAnalysisMode(mode)
 	result := buildProfileAnalysis(filterAnalysisData(data, normalizedMode), time.Now().UTC(), normalizedMode)
+	hasStoredFlexCard := s.applyStoredFlexCardCopy(ctx, userID, result)
 	s.applyAICoach(ctx, result)
+	if !hasStoredFlexCard {
+		s.storeFlexCardCopy(userID, result)
+	}
 
 	return result, nil
 }
@@ -162,6 +165,7 @@ func buildProfileAnalysis(data *profileAnalysisData, now time.Time, mode string)
 	velocity := buildVelocityAnalysis(platforms, consistency)
 	growth := buildGrowthAnalysis(rating, consistency)
 	overview := buildAnalysisOverview(platforms, topicAnalysis, difficulty, consistency)
+	benchmark := buildBenchmarkAnalysis(data.Platforms, mode)
 
 	response := &ProfileAnalysisResponse{
 		GeneratedAt:        now.Format(time.RFC3339),
@@ -176,16 +180,17 @@ func buildProfileAnalysis(data *profileAnalysisData, now time.Time, mode string)
 		RatingAnalysis:     rating,
 		Velocity:           velocity,
 		Growth:             growth,
+		Benchmark:          benchmark,
 	}
-	response.Benchmark = buildBenchmarkAnalysis(data.Platforms, mode)
+	response.ModeFocus = buildModeFocusAnalysis(response)
 	response.Evidence = buildEvidenceAnalysis(response.Benchmark, topicAnalysis, data.RecentProblems)
 	response.SplitComparison = buildSplitComparison(data.Platforms)
 	response.QuestionQuality = buildQuestionQualityAnalysis(data.RecentProblems, response)
-	response.ProfileNarrative = buildProfileNarrative(response)
+	response.ProfileNarrative = emptyProfileNarrative()
 	response.SkillScores = buildSkillScores(response)
 	response.FlexCard = buildFlexCard(response)
-	response.Recommendations = buildRecommendations(response)
-	response.AIInsights = buildAIInsights(response)
+	response.Recommendations = []AnalysisRecommendation{}
+	response.AIInsights = []AIInsight{}
 
 	return response
 }
@@ -214,10 +219,46 @@ func (s *Service) applyAICoach(ctx context.Context, result *ProfileAnalysisRespo
 		result.ProfileNarrative = coach.ProfileNarrative
 	}
 	if hasFlexCardCopy(coach.FlexCard) {
-		applyFlexCardCopy(&result.FlexCard, coach.FlexCard)
+		if result.FlexCard.Source != "persisted" {
+			applyFlexCardCopy(&result.FlexCard, coach.FlexCard)
+		}
 	}
 	if len(coach.Recommendations) > 0 {
 		result.Recommendations = append(coach.Recommendations, result.Recommendations...)
+	}
+}
+
+func (s *Service) applyStoredFlexCardCopy(ctx context.Context, userID string, result *ProfileAnalysisResponse) bool {
+	if s == nil || s.repository == nil || result == nil {
+		return false
+	}
+
+	card, ok, err := s.repository.LoadFlexCardCopy(ctx, userID)
+	if err != nil {
+		if s.logger != nil {
+			s.logger.Warn("failed to load stable flex card copy", "error", err, "userID", userID)
+		}
+		return false
+	}
+	if !ok {
+		return false
+	}
+
+	applyFlexCardCopy(&result.FlexCard, card)
+	result.FlexCard.Source = "persisted"
+	return true
+}
+
+func (s *Service) storeFlexCardCopy(userID string, result *ProfileAnalysisResponse) {
+	if s == nil || s.repository == nil || result == nil || result.FlexCard.Source != "ai-polished" {
+		return
+	}
+
+	storeCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	if err := s.repository.StoreFlexCardCopy(storeCtx, userID, result); err != nil && s.logger != nil {
+		s.logger.Warn("failed to store stable flex card copy", "error", err, "userID", userID)
 	}
 }
 
@@ -242,7 +283,17 @@ func applyFlexCardCopy(target *FlexCard, copy FlexCard) {
 	if tagline := strings.TrimSpace(copy.Tagline); tagline != "" {
 		target.Tagline = tagline
 	}
+	refreshFlexCardCopyPresentation(target)
 	target.Source = "ai-polished"
+}
+
+func emptyProfileNarrative() ProfileNarrative {
+	return ProfileNarrative{
+		Strengths:        []ProfileNarrativeItem{},
+		Weaknesses:       []ProfileNarrativeItem{},
+		BehaviorPatterns: []ProfileNarrativeItem{},
+		Source:           "ai-unavailable",
+	}
 }
 
 func (s *Service) logAICoachFailure(err error) {
@@ -718,735 +769,6 @@ func (result *ProfileAnalysisResponse) PlatformBreakdownMediumHardShare() float6
 	}
 
 	return percent(medium+hard, easy+medium+hard)
-}
-
-func buildProfileNarrative(result *ProfileAnalysisResponse) ProfileNarrative {
-	strengths := []ProfileNarrativeItem{}
-	weaknesses := []ProfileNarrativeItem{}
-	behaviors := []ProfileNarrativeItem{}
-
-	if result.RatingAnalysis.CurrentRating != nil {
-		strengths = append(strengths, ProfileNarrativeItem{
-			Title:      "Rating base is real",
-			Detail:     fmt.Sprintf("%s rating signal is strong enough to treat this as a trained profile, not a beginner baseline.", platformDisplayName(result.RatingAnalysis.PrimaryPlatform)),
-			Evidence:   fmt.Sprintf("Current rating %d, max rating %s, 90-day change %+d.", *result.RatingAnalysis.CurrentRating, optionalRatingText(result.RatingAnalysis.MaxRating), result.RatingAnalysis.Change90Days),
-			Confidence: 84,
-		})
-	}
-
-	if len(result.TopicAnalysis.Strong) > 0 {
-		topics := topicNames(result.TopicAnalysis.Strong)
-		if len(topics) > 3 {
-			topics = topics[:3]
-		}
-		title := "Topic strengths are visible"
-		if containsAnyTopic(topics, "Math", "Implementation", "Greedy") {
-			title = "CP/math instincts show up"
-		}
-		strengths = append(strengths, ProfileNarrativeItem{
-			Title:      title,
-			Detail:     "Your strongest solved-topic evidence is not random volume; it clusters around repeatable CP/DSA patterns.",
-			Evidence:   fmt.Sprintf("Top strength signals: %s.", strings.Join(topics, ", ")),
-			Confidence: 82,
-		})
-	}
-
-	if len(strengths) == 0 {
-		strengths = append(strengths, ProfileNarrativeItem{
-			Title:      "Solved volume exists",
-			Detail:     "There is enough synced solved-problem evidence to produce a personalized training readout.",
-			Evidence:   fmt.Sprintf("%d total solved across included profiles.", result.Overview.TotalSolved),
-			Confidence: 70,
-		})
-	}
-
-	if result.Consistency.Score < 70 {
-		weaknesses = append(weaknesses, ProfileNarrativeItem{
-			Title:      "Consistency is the main limiter",
-			Detail:     "The current data points more to rhythm risk than raw ability risk.",
-			Evidence:   result.Consistency.Reason,
-			Confidence: 86,
-		})
-	}
-
-	weakFocus := firstTopic(result.TopicAnalysis.Gaps, result.TopicAnalysis.Weak)
-	if weakFocus.Topic != "" {
-		weaknesses = append(weaknesses, ProfileNarrativeItem{
-			Title:      "Topic variety needs work",
-			Detail:     fmt.Sprintf("%s is under the expected coverage for your benchmark level.", weakFocus.Topic),
-			Evidence:   weakFocus.Reason,
-			Confidence: 82,
-		})
-	}
-
-	if len(weaknesses) == 0 {
-		weaknesses = append(weaknesses, ProfileNarrativeItem{
-			Title:      "Next weakness needs more evidence",
-			Detail:     "No severe core weakness is visible, so the next improvement should come from deliberate benchmark tracking.",
-			Evidence:   fmt.Sprintf("%d weak/gap topics found in this view.", result.Overview.WeakTopicCount),
-			Confidence: 64,
-		})
-	}
-
-	if result.Consistency.ActiveDays30 > 0 && result.Consistency.ActiveDays30 <= 10 && result.Consistency.Accepted30 >= 10 {
-		behaviors = append(behaviors, ProfileNarrativeItem{
-			Title:      "Bursty practice pattern",
-			Detail:     "You tend to generate meaningful accepted volume on relatively few active days instead of distributing practice.",
-			Evidence:   fmt.Sprintf("%d accepted submissions across only %d active days in the last 30 days.", result.Consistency.Accepted30, result.Consistency.ActiveDays30),
-			Confidence: 84,
-		})
-	}
-
-	if result.Overview.TotalSubmissions30 > 0 {
-		attemptsPerAccepted := ratio(result.Overview.TotalSubmissions30, max(1, result.Overview.Accepted30))
-		if result.Overview.AcceptanceRate30 >= 65 && attemptsPerAccepted <= 1.8 {
-			behaviors = append(behaviors, ProfileNarrativeItem{
-				Title:      "Low revisit signal",
-				Detail:     "Recent submissions look like quick conversions; add explicit upsolve/revisit notes so one-pass solves still create learning.",
-				Evidence:   fmt.Sprintf("%.1f%% recent acceptance with %.1f submissions per accepted problem.", result.Overview.AcceptanceRate30, attemptsPerAccepted),
-				Confidence: 72,
-			})
-		}
-	}
-
-	if totalRatingContestCount(result.RatingAnalysis.ByPlatform) > 0 && result.RatingAnalysis.Change90Days == 0 {
-		behaviors = append(behaviors, ProfileNarrativeItem{
-			Title:      "Rated contest signal is flat",
-			Detail:     "The current rating timeline does not show recent movement, so contest cadence should be tracked separately.",
-			Evidence:   fmt.Sprintf("%d synced rating events and %+d rating change over 90 days.", totalRatingContestCount(result.RatingAnalysis.ByPlatform), result.RatingAnalysis.Change90Days),
-			Confidence: 68,
-		})
-	}
-
-	if len(behaviors) == 0 {
-		behaviors = append(behaviors, ProfileNarrativeItem{
-			Title:      "Behavior signal is still forming",
-			Detail:     "Recent synced activity is not enough to confidently separate habits from one-off practice sessions.",
-			Evidence:   fmt.Sprintf("%d active days and %d accepted submissions in the last 30 days.", result.Consistency.ActiveDays30, result.Consistency.Accepted30),
-			Confidence: 60,
-		})
-	}
-
-	return ProfileNarrative{
-		Strengths:        limitNarrativeItems(strengths, 3),
-		Weaknesses:       limitNarrativeItems(weaknesses, 3),
-		BehaviorPatterns: limitNarrativeItems(behaviors, 3),
-		Source:           "deterministic",
-	}
-}
-
-func buildFlexCard(result *ProfileAnalysisResponse) FlexCard {
-	metrics := buildFlexCardMetrics(result)
-	overall := flexOverallScore(metrics)
-	primary := primaryFlexPlatform(result)
-	title := deterministicFlexTitle(result, metrics)
-	trait := deterministicFlexTrait(result, metrics)
-	handle := flexCardHandle(primary, result)
-	photoURL, photoSource := flexCardPhoto(primary, title, trait, handle)
-
-	return FlexCard{
-		Title:           title,
-		Trait:           trait,
-		Tagline:         deterministicFlexTagline(result, title, trait),
-		Handle:          handle,
-		PrimaryPlatform: primary.Platform,
-		PhotoURL:        photoURL,
-		PhotoSource:     photoSource,
-		PhotoAlt:        fmt.Sprintf("%s flex card visual", title),
-		AccentColor:     flexAccentColor(primary.Platform, title),
-		OverallScore:    overall,
-		RankLabel:       flexRankLabel(overall),
-		Metrics:         metrics,
-		Badges:          buildFlexBadges(result),
-		SignatureStats:  buildFlexSignatureStats(result, primary),
-		Source:          "deterministic",
-	}
-}
-
-func buildFlexCardMetrics(result *ProfileAnalysisResponse) []FlexCardMetric {
-	speed := clampInt(result.Velocity.Score, 0, 100)
-
-	accuracyBase := result.Overview.AcceptanceRate30
-	if result.Overview.TotalSubmissions30 == 0 && result.Overview.TotalSolved > 0 {
-		accuracyBase = 55
-	}
-	accuracy := clampInt(int(math.Round(accuracyBase*0.86+minFloat(float64(result.Overview.Accepted30), 20)*0.7)), 0, 100)
-
-	consistency := clampInt(result.Consistency.Score, 0, 100)
-	power := clampInt(int(math.Round(result.PlatformBreakdownMediumHardShare()*0.52+ratingPowerScore(result.RatingAnalysis.CurrentRating)*0.32+minFloat(float64(result.DifficultyAnalysis.HardSolved), 35)*0.45)), 0, 100)
-	brains := clampInt(int(math.Round(result.Benchmark.CoreCoverage*0.56+float64(len(result.TopicAnalysis.Strong))*9+flexTopicBrainBonus(result.TopicAnalysis.Strong))), 0, 100)
-	growth := clampInt(result.Growth.Score, 0, 100)
-
-	return []FlexCardMetric{
-		{
-			Name:   "Speed",
-			Score:  speed,
-			Label:  flexMetricLabel(speed),
-			Detail: fmt.Sprintf("%.1f accepted per active day", result.Velocity.AcceptedPerActiveDay30),
-		},
-		{
-			Name:   "Accuracy",
-			Score:  accuracy,
-			Label:  flexMetricLabel(accuracy),
-			Detail: fmt.Sprintf("%.1f%% recent acceptance", result.Overview.AcceptanceRate30),
-		},
-		{
-			Name:   "Consistency",
-			Score:  consistency,
-			Label:  flexMetricLabel(consistency),
-			Detail: fmt.Sprintf("%d active days in 30 days", result.Consistency.ActiveDays30),
-		},
-		{
-			Name:   "Power",
-			Score:  power,
-			Label:  flexMetricLabel(power),
-			Detail: fmt.Sprintf("%.1f%% medium/hard share", result.PlatformBreakdownMediumHardShare()),
-		},
-		{
-			Name:   "Brains",
-			Score:  brains,
-			Label:  flexMetricLabel(brains),
-			Detail: fmt.Sprintf("%.0f%% benchmark coverage", result.Benchmark.CoreCoverage),
-		},
-		{
-			Name:   "Growth",
-			Score:  growth,
-			Label:  flexMetricLabel(growth),
-			Detail: fmt.Sprintf("%+d rating in 90 days", result.Growth.RatingChange90),
-		},
-	}
-}
-
-func flexOverallScore(metrics []FlexCardMetric) int {
-	weights := map[string]float64{
-		"Speed":       0.16,
-		"Accuracy":    0.15,
-		"Consistency": 0.18,
-		"Power":       0.18,
-		"Brains":      0.19,
-		"Growth":      0.14,
-	}
-	total := 0.0
-	weightTotal := 0.0
-	for _, metric := range metrics {
-		weight := weights[metric.Name]
-		if weight <= 0 {
-			continue
-		}
-		total += float64(metric.Score) * weight
-		weightTotal += weight
-	}
-	if weightTotal == 0 {
-		return 0
-	}
-	return clampInt(int(math.Round(total/weightTotal)), 0, 100)
-}
-
-func ratingPowerScore(rating *int) float64 {
-	if rating == nil {
-		return 35
-	}
-	return minFloat(100, maxFloat(25, (float64(*rating)-800)/12.0))
-}
-
-func flexTopicBrainBonus(topics []TopicSignalDetail) float64 {
-	names := topicNames(topics)
-	bonus := 0.0
-	if containsAnyTopic(names, "Math", "Number Theory", "Combinatorics") {
-		bonus += 10
-	}
-	if containsAnyTopic(names, "Dynamic Programming", "Graphs") {
-		bonus += 8
-	}
-	if containsAnyTopic(names, "Implementation", "Greedy") {
-		bonus += 5
-	}
-	return bonus
-}
-
-func primaryFlexPlatform(result *ProfileAnalysisResponse) PlatformAnalysis {
-	if result.RatingAnalysis.PrimaryPlatform != "" {
-		for _, platform := range result.PlatformBreakdown {
-			if platform.Platform == result.RatingAnalysis.PrimaryPlatform {
-				return platform
-			}
-		}
-	}
-
-	bestIndex := -1
-	for index, platform := range result.PlatformBreakdown {
-		if platform.Status != "active" {
-			continue
-		}
-		if bestIndex < 0 || platform.TotalSolved > result.PlatformBreakdown[bestIndex].TotalSolved {
-			bestIndex = index
-		}
-	}
-	if bestIndex >= 0 {
-		return result.PlatformBreakdown[bestIndex]
-	}
-	if len(result.PlatformBreakdown) > 0 {
-		return result.PlatformBreakdown[0]
-	}
-	return PlatformAnalysis{Platform: result.Mode}
-}
-
-func deterministicFlexTitle(result *ProfileAnalysisResponse, metrics []FlexCardMetric) string {
-	topics := topicNames(result.TopicAnalysis.Strong)
-	switch {
-	case flexMetricScore(metrics, "Consistency") >= 88:
-		return "Consistency God"
-	case containsAnyTopic(topics, "Math", "Number Theory", "Combinatorics") && flexMetricScore(metrics, "Brains") >= 62:
-		return "Math Maestro"
-	case containsAnyTopic(topics, "Graphs"):
-		return "Graph Guardian"
-	case containsAnyTopic(topics, "Dynamic Programming"):
-		return "DP Architect"
-	case flexMetricScore(metrics, "Speed") >= 82:
-		return "Speed Solver"
-	case flexMetricScore(metrics, "Power") >= 78:
-		return "Hard Mode"
-	case result.RatingAnalysis.CurrentRating != nil && *result.RatingAnalysis.CurrentRating >= 1600:
-		return "Contest Ace"
-	default:
-		return "Pattern Builder"
-	}
-}
-
-func deterministicFlexTrait(result *ProfileAnalysisResponse, metrics []FlexCardMetric) string {
-	switch {
-	case flexMetricScore(metrics, "Speed") >= 75 && result.Consistency.Score < 60:
-		return "Burst Finisher"
-	case flexMetricScore(metrics, "Brains") >= 75:
-		return "Pattern Brain"
-	case flexMetricScore(metrics, "Accuracy") >= 75:
-		return "Clean Solver"
-	case flexMetricScore(metrics, "Power") >= 75:
-		return "Heavy Hitter"
-	case result.Consistency.Score >= 75:
-		return "Steady Climber"
-	default:
-		return "Core Builder"
-	}
-}
-
-func deterministicFlexTagline(result *ProfileAnalysisResponse, title string, trait string) string {
-	focus := firstTopic(result.TopicAnalysis.Strong)
-	if focus.Topic != "" {
-		return fmt.Sprintf("%s with %d solved, %s as a visible strength, and %s as the next flex lever.", title, result.Overview.TotalSolved, focus.Topic, strings.ToLower(result.Consistency.Label))
-	}
-	return fmt.Sprintf("%s profile with %d solved, %s rating momentum, and %s training rhythm.", trait, result.Overview.TotalSolved, result.RatingAnalysis.Momentum, strings.ToLower(result.Consistency.Label))
-}
-
-func flexCardHandle(primary PlatformAnalysis, result *ProfileAnalysisResponse) string {
-	if strings.TrimSpace(primary.Handle) != "" {
-		return fmt.Sprintf("%s@%s", strings.TrimSpace(primary.Handle), platformDisplayName(primary.Platform))
-	}
-	for _, platform := range result.PlatformBreakdown {
-		if strings.TrimSpace(platform.Handle) != "" {
-			return fmt.Sprintf("%s@%s", strings.TrimSpace(platform.Handle), platformDisplayName(platform.Platform))
-		}
-	}
-	return "unsynced profile"
-}
-
-func flexCardPhoto(primary PlatformAnalysis, title string, trait string, handle string) (string, string) {
-	if strings.TrimSpace(primary.AvatarURL) != "" {
-		return strings.TrimSpace(primary.AvatarURL), platformDisplayName(primary.Platform) + " avatar"
-	}
-
-	seed := flexCardSeed(title + "-" + trait + "-" + handle)
-	tag := flexPhotoTag(title, trait)
-	return fmt.Sprintf("https://api.dicebear.com/9.x/shapes/svg?seed=%s&backgroundColor=0b1020,111827,1f2937", seed), "generated:" + tag
-}
-
-func flexPhotoTag(title string, trait string) string {
-	search := strings.ToLower(title + " " + trait)
-	switch {
-	case strings.Contains(search, "math"):
-		return "numbers"
-	case strings.Contains(search, "graph"):
-		return "network"
-	case strings.Contains(search, "speed") || strings.Contains(search, "burst"):
-		return "velocity"
-	case strings.Contains(search, "hard") || strings.Contains(search, "heavy"):
-		return "power"
-	default:
-		return "patterns"
-	}
-}
-
-func flexCardSeed(value string) string {
-	value = strings.ToLower(strings.TrimSpace(value))
-	var builder strings.Builder
-	for _, char := range value {
-		switch {
-		case char >= 'a' && char <= 'z':
-			builder.WriteRune(char)
-		case char >= '0' && char <= '9':
-			builder.WriteRune(char)
-		default:
-			if builder.Len() > 0 && builder.String()[builder.Len()-1] != '-' {
-				builder.WriteByte('-')
-			}
-		}
-	}
-	seed := strings.Trim(builder.String(), "-")
-	if seed == "" {
-		return "cp-flex-card"
-	}
-	return seed
-}
-
-func flexAccentColor(platform string, title string) string {
-	search := strings.ToLower(title)
-	if strings.Contains(search, "math") {
-		return "#2fd9f4"
-	}
-	if strings.Contains(search, "consistency") {
-		return "#64f4ac"
-	}
-	if strings.Contains(search, "hard") {
-		return "#ff6b6b"
-	}
-	switch platform {
-	case "leetcode":
-		return "#f5a623"
-	case "codeforces":
-		return "#adc6ff"
-	case "codechef":
-		return "#ddb7ff"
-	default:
-		return "#2fd9f4"
-	}
-}
-
-func buildFlexBadges(result *ProfileAnalysisResponse) []string {
-	badges := []string{}
-	if result.RatingAnalysis.CurrentRating != nil {
-		badges = append(badges, fmt.Sprintf("%s %d", platformDisplayName(result.RatingAnalysis.PrimaryPlatform), *result.RatingAnalysis.CurrentRating))
-	}
-	if result.Overview.TotalSolved > 0 {
-		badges = append(badges, fmt.Sprintf("%d solved", result.Overview.TotalSolved))
-	}
-	if focus := firstTopic(result.TopicAnalysis.Strong); focus.Topic != "" {
-		badges = append(badges, focus.Topic)
-	}
-	if result.Consistency.ActiveDays30 > 0 {
-		badges = append(badges, fmt.Sprintf("%d active days", result.Consistency.ActiveDays30))
-	}
-	if len(badges) == 0 {
-		badges = append(badges, "sync data needed")
-	}
-	if len(badges) > 4 {
-		return badges[:4]
-	}
-	return badges
-}
-
-func buildFlexSignatureStats(result *ProfileAnalysisResponse, primary PlatformAnalysis) []FlexCardStat {
-	rating := "Unrated"
-	if result.RatingAnalysis.CurrentRating != nil {
-		rating = strconv.Itoa(*result.RatingAnalysis.CurrentRating)
-	}
-	topTopic := "Pending"
-	if focus := firstTopic(result.TopicAnalysis.Strong); focus.Topic != "" {
-		topTopic = focus.Topic
-	}
-	platform := platformDisplayName(primary.Platform)
-	if primary.Platform == "" {
-		platform = "Profile"
-	}
-
-	return []FlexCardStat{
-		{Label: "Rating", Value: rating},
-		{Label: "Solved", Value: strconv.Itoa(result.Overview.TotalSolved)},
-		{Label: "Top Skill", Value: topTopic},
-		{Label: "Main Arena", Value: platform},
-	}
-}
-
-func flexMetricScore(metrics []FlexCardMetric, name string) int {
-	for _, metric := range metrics {
-		if metric.Name == name {
-			return metric.Score
-		}
-	}
-	return 0
-}
-
-func flexMetricLabel(score int) string {
-	switch {
-	case score >= 90:
-		return "elite"
-	case score >= 75:
-		return "strong"
-	case score >= 60:
-		return "solid"
-	case score >= 40:
-		return "building"
-	default:
-		return "raw"
-	}
-}
-
-func flexRankLabel(score int) string {
-	switch {
-	case score >= 90:
-		return "S tier"
-	case score >= 80:
-		return "A tier"
-	case score >= 68:
-		return "B tier"
-	case score >= 52:
-		return "C tier"
-	default:
-		return "Rookie card"
-	}
-}
-
-func optionalRatingText(rating *int) string {
-	if rating == nil {
-		return "unknown"
-	}
-	return strconv.Itoa(*rating)
-}
-
-func containsAnyTopic(topics []string, expected ...string) bool {
-	for _, topic := range topics {
-		for _, item := range expected {
-			if strings.EqualFold(topic, item) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func totalRatingContestCount(items []PlatformRatingSignal) int {
-	total := 0
-	for _, item := range items {
-		total += item.ContestCount
-	}
-	return total
-}
-
-func limitNarrativeItems(items []ProfileNarrativeItem, limit int) []ProfileNarrativeItem {
-	if len(items) <= limit {
-		return items
-	}
-	return items[:limit]
-}
-
-func buildSkillScores(result *ProfileAnalysisResponse) []SkillScore {
-	if result.Mode == "leetcode" {
-		return []SkillScore{
-			{
-				Name:   "Question volume",
-				Score:  clampInt(int(math.Round((float64(min(result.Overview.TotalSolved, 450))/450.0)*100)), 0, 100),
-				Value:  fmt.Sprintf("%d solved", result.Overview.TotalSolved),
-				Detail: "LeetCode DSA confidence weights solved volume heavily.",
-			},
-			{
-				Name:   "Pattern coverage",
-				Score:  clampInt(int(math.Round(result.Benchmark.CoreCoverage)), 0, 100),
-				Value:  fmt.Sprintf("%.0f%%", result.Benchmark.CoreCoverage),
-				Detail: "Coverage across standard DSA pattern families.",
-			},
-			{
-				Name:   "Medium-hard conversion",
-				Score:  clampInt(int(math.Round(result.PlatformBreakdownMediumHardShare())), 0, 100),
-				Value:  fmt.Sprintf("%.1f%%", result.PlatformBreakdownMediumHardShare()),
-				Detail: "Share of solved problems above easy level.",
-			},
-			{
-				Name:   "Consistency",
-				Score:  result.Consistency.Score,
-				Value:  fmt.Sprintf("%d active days", result.Consistency.ActiveDays30),
-				Detail: "Recent DSA practice rhythm.",
-			},
-			{
-				Name:   "Solve speed",
-				Score:  result.Velocity.Score,
-				Value:  fmt.Sprintf("%.1f AC/day", result.Velocity.AcceptedPerActiveDay30),
-				Detail: "Accepted problems per active day.",
-			},
-		}
-	}
-
-	if result.Mode == "codeforces" {
-		return []SkillScore{
-			{
-				Name:   "Rating pressure",
-				Score:  clampInt(int(math.Round(ratingPowerScore(result.RatingAnalysis.CurrentRating))), 0, 100),
-				Value:  optionalRatingText(result.RatingAnalysis.CurrentRating),
-				Detail: "Current Codeforces rating strength.",
-			},
-			{
-				Name:   "Contest speed",
-				Score:  result.Velocity.Score,
-				Value:  fmt.Sprintf("%.1f AC/day", result.Velocity.AcceptedPerActiveDay30),
-				Detail: "Accepted Codeforces problems per active day.",
-			},
-			{
-				Name:   "Accuracy",
-				Score:  clampInt(int(math.Round(result.Overview.AcceptanceRate30)), 0, 100),
-				Value:  fmt.Sprintf("%.1f%%", result.Overview.AcceptanceRate30),
-				Detail: "Recent accepted share under CP-style submissions.",
-			},
-			{
-				Name:   "CP tag pressure",
-				Score:  clampInt((len(result.TopicAnalysis.Strong)+len(result.TopicAnalysis.Weak))*16-len(result.TopicAnalysis.Gaps)*4, 0, 100),
-				Value:  fmt.Sprintf("%d signals", len(result.TopicAnalysis.Strong)+len(result.TopicAnalysis.Weak)),
-				Detail: "Implementation, math, greedy, constructive, binary search, and related contest tags.",
-			},
-		}
-	}
-
-	return []SkillScore{
-		{
-			Name:   "Consistency",
-			Score:  result.Consistency.Score,
-			Value:  fmt.Sprintf("%d active days", result.Consistency.ActiveDays30),
-			Detail: "Cross-platform practice rhythm.",
-		},
-		{
-			Name:   "Velocity",
-			Score:  result.Velocity.Score,
-			Value:  fmt.Sprintf("%.1f AC/day", result.Velocity.AcceptedPerActiveDay30),
-			Detail: "Accepted submissions per active day.",
-		},
-		{
-			Name:   "Topic coverage",
-			Score:  clampInt((len(result.TopicAnalysis.Strong)+len(result.TopicAnalysis.Weak))*12, 0, 100),
-			Value:  fmt.Sprintf("%d signals", len(result.TopicAnalysis.Strong)+len(result.TopicAnalysis.Weak)),
-			Detail: "Number of meaningful topic signals found.",
-		},
-		{
-			Name:   "Growth",
-			Score:  result.Growth.Score,
-			Value:  result.Growth.Label,
-			Detail: "Rating and activity trend combined.",
-		},
-	}
-}
-
-func buildRecommendations(result *ProfileAnalysisResponse) []AnalysisRecommendation {
-	recommendations := []AnalysisRecommendation{}
-	focus := firstTopic(result.TopicAnalysis.Gaps, result.TopicAnalysis.Weak)
-	if focus.Topic != "" {
-		problemType := "problems"
-		if result.Mode == "leetcode" {
-			problemType = "DSA problems"
-		}
-		if result.Mode == "codeforces" {
-			problemType = "contest-style problems"
-		}
-		recommendations = append(recommendations, AnalysisRecommendation{
-			ID:       "topic-focus",
-			Priority: "high",
-			Title:    "Focus the next practice block on " + focus.Topic,
-			Reason:   focus.Reason,
-			Actions: []string{
-				"Pick 2 " + problemType + " in " + result.DifficultyAnalysis.RecommendedBand + " that explicitly use " + focus.Topic + ".",
-				"After each solve, write the missed pattern in one sentence.",
-			},
-			Confidence: max(65, focus.Score),
-		})
-	}
-
-	if result.Consistency.Score < 70 {
-		recommendations = append(recommendations, AnalysisRecommendation{
-			ID:       "consistency",
-			Priority: "medium",
-			Title:    "Stabilize weekly practice rhythm",
-			Reason:   result.Consistency.Reason,
-			Actions: []string{
-				"Target 4 active days this week instead of one long session.",
-				"Keep one warmup problem below the recommended band before the stretch problem.",
-			},
-			Confidence: 80,
-		})
-	}
-
-	if result.Mode == "codeforces" && result.Growth.CurrentRating != nil {
-		recommendations = append(recommendations, AnalysisRecommendation{
-			ID:       "rating-growth",
-			Priority: "medium",
-			Title:    "Protect rating growth with targeted upsolving",
-			Reason:   result.Growth.Reason,
-			Actions: []string{
-				"After every contest, upsolve the first unsolved problem within 200 rating points of your current rating.",
-				"Track whether failed problems are implementation misses, topic gaps, or speed misses.",
-			},
-			Confidence: 78,
-		})
-	}
-
-	if result.Mode == "leetcode" {
-		recommendations = append(recommendations, AnalysisRecommendation{
-			ID:       "dsa-breadth",
-			Priority: "medium",
-			Title:    "Balance DSA breadth before hard-only grinding",
-			Reason:   "LeetCode improvement usually depends on covering recurring DSA patterns, not only increasing difficulty.",
-			Actions: []string{
-				"Keep a weekly rotation across arrays/strings, trees/graphs, dynamic programming, and binary search.",
-				"Mark each solved problem by pattern so repeated misses become visible.",
-			},
-			Confidence: 76,
-		})
-	}
-
-	recommendations = append(recommendations, AnalysisRecommendation{
-		ID:       "difficulty-band",
-		Priority: "medium",
-		Title:    "Train around " + result.DifficultyAnalysis.RecommendedBand,
-		Reason:   result.DifficultyAnalysis.Reason,
-		Actions: []string{
-			"Solve one comfortable problem first, then one problem in the target band.",
-			"Do not count random much-harder problems as productive volume unless they produce a reusable pattern.",
-		},
-		Confidence: 75,
-	})
-
-	return recommendations
-}
-
-func buildAIInsights(result *ProfileAnalysisResponse) []AIInsight {
-	focus := firstTopic(result.TopicAnalysis.Gaps, result.TopicAnalysis.Weak)
-	focusText := "No major topic gap is visible yet. Sync more data before making aggressive changes."
-	evidence := "No synced weak-topic signal found."
-	if focus.Topic != "" {
-		focusText = fmt.Sprintf("The next coaching priority should be %s because the solved evidence is weaker than the user's stronger topics.", focus.Topic)
-		evidence = focus.Reason
-	}
-	if result.Mode == "leetcode" && focus.Topic != "" {
-		focusText = fmt.Sprintf("For LeetCode, the DSA priority is %s because interview-style readiness depends on repeated pattern coverage.", focus.Topic)
-	}
-	if result.Mode == "codeforces" && focus.Topic != "" {
-		focusText = fmt.Sprintf("For Codeforces, the CP priority is %s because contest performance depends on fast recognition plus implementation under time pressure.", focus.Topic)
-	}
-
-	return []AIInsight{
-		{
-			Title:      "Training diagnosis",
-			Insight:    focusText,
-			Evidence:   evidence,
-			Confidence: 78,
-		},
-		{
-			Title:      "Speed and rhythm",
-			Insight:    fmt.Sprintf("The user is in the '%s' velocity band. Keep the schedule measurable before increasing difficulty.", result.Velocity.Label),
-			Evidence:   result.Velocity.Reason,
-			Confidence: 82,
-		},
-		{
-			Title:      "Difficulty control",
-			Insight:    "The recommended band should be used as a controlled stretch target, not as a hard lower bound.",
-			Evidence:   result.DifficultyAnalysis.Reason,
-			Confidence: 74,
-		},
-	}
 }
 
 func buildPlatformRatingSignals(events []analysisRatingEvent, now time.Time) map[string]PlatformRatingSignal {

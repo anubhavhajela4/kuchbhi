@@ -48,7 +48,6 @@ type CodeforcesSummaryResponse struct {
 	TotalSolved           int        `json:"totalSolved"`
 	Accepted30Days        int        `json:"accepted30Days"`
 	Submissions30Days     int        `json:"submissions30Days"`
-	ActiveDays7           int        `json:"activeDays7"`
 	CurrentRating         *int       `json:"currentRating"`
 	RatingChange90Days    int        `json:"ratingChange90Days"`
 	StrongTopics          []TagCount `json:"strongTopics"`
@@ -69,6 +68,7 @@ type ProfileAnalysisResponse struct {
 	RatingAnalysis     RatingAnalysis           `json:"ratingAnalysis"`
 	Velocity           VelocityAnalysis         `json:"velocity"`
 	Growth             GrowthAnalysis           `json:"growth"`
+	ModeFocus          ModeFocusAnalysis        `json:"modeFocus"`
 	Benchmark          BenchmarkAnalysis        `json:"benchmark"`
 	Evidence           EvidenceAnalysis         `json:"evidence"`
 	SplitComparison    SplitComparison          `json:"splitComparison"`
@@ -175,6 +175,36 @@ type GrowthAnalysis struct {
 	CurrentRating  *int   `json:"currentRating"`
 	MaxRating      *int   `json:"maxRating"`
 	Reason         string `json:"reason"`
+}
+
+type ModeFocusAnalysis struct {
+	Mode      string                   `json:"mode"`
+	Score     int                      `json:"score"`
+	Stats     []ModeFocusStat          `json:"stats"`
+	Weights   []ModeFocusWeight        `json:"weights"`
+	Checklist []ModeFocusChecklistItem `json:"checklist"`
+}
+
+type ModeFocusStat struct {
+	ID      string  `json:"id"`
+	Value   string  `json:"value"`
+	Number  float64 `json:"number"`
+	Context string  `json:"context"`
+}
+
+type ModeFocusWeight struct {
+	ID      string `json:"id"`
+	Weight  int    `json:"weight"`
+	Context string `json:"context"`
+}
+
+type ModeFocusChecklistItem struct {
+	ID       string `json:"id"`
+	Label    string `json:"label"`
+	Solved   int    `json:"solved"`
+	Expected int    `json:"expected"`
+	State    string `json:"state"`
+	Weight   int    `json:"weight"`
 }
 
 type SkillScore struct {

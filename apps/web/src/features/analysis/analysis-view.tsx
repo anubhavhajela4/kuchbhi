@@ -12,15 +12,14 @@ import {
   Gauge,
   LineChart,
   SearchCheck,
-  Share2,
   ShieldCheck,
   Sparkles,
   Target,
-  Trophy,
-  X,
 } from "lucide-react";
 
 import { KineticLoader } from "@/components/kinetic-loader";
+import { FlexCardOverlay } from "@/features/analysis/flex-card";
+import { CodeforcesFocusSection, LeetCodeFocusSection } from "@/features/analysis/mode-focus-section";
 import { platformColors, platformLabels } from "@/features/dashboard/constants";
 import { apiGet } from "@/lib/api";
 import type {
@@ -28,7 +27,6 @@ import type {
   AnalysisRecommendation,
   BenchmarkAnalysis,
   EvidenceAnalysis,
-  FlexCard,
   PlatformAnalysis,
   ProfileNarrative,
   ProfileNarrativeItem,
@@ -328,518 +326,6 @@ function HeroSidePanel({
         </span>
         <CreditCard className="h-5 w-5 text-primary transition group-hover:translate-x-0.5" aria-hidden="true" />
       </button>
-    </div>
-  );
-}
-
-function FlexCardOverlay({
-  card,
-  onClose,
-}: {
-  card?: FlexCard | null;
-  onClose: () => void;
-}) {
-  return (
-    <div className="fixed inset-0 z-50 grid place-items-center bg-black/80 p-3 backdrop-blur-md">
-      <button
-        aria-label="Close flex card"
-        className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-muted-foreground transition hover:text-foreground"
-        onClick={onClose}
-        type="button"
-      >
-        <X className="h-4 w-4" aria-hidden="true" />
-      </button>
-      <div className="w-[min(92vw,360px)]">
-        <FlexCardArtifact card={card} />
-      </div>
-    </div>
-  );
-}
-
-function FlexCardArtifact({ card }: { card?: FlexCard | null }) {
-  const safeCard = card ?? fallbackFlexCard;
-  const [selectedMetric, setSelectedMetric] = useState<FlexCard["metrics"][number] | null>(null);
-  const accent = safeCard.accentColor || "#2fd9f4";
-  const initials = safeCard.title
-    .split(/\s+/)
-    .map((part) => part[0])
-    .join("")
-    .slice(0, 2)
-    .toUpperCase();
-
-  return (
-    <article
-      className="relative mx-auto w-full overflow-hidden rounded-[18px] border border-white/20 bg-black p-2 shadow-2xl"
-      style={{
-        background: `radial-gradient(circle at 18% 18%, ${accent}40, transparent 28%), linear-gradient(135deg, #050505 0%, #10131d 52%, #050505 100%)`,
-      }}
-    >
-      <div className="flex flex-col rounded-[14px] border border-white/10 bg-black/28 p-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="rounded-full border border-white/15 bg-white/[0.05] px-2.5 py-1 font-mono text-[9px] uppercase text-muted-foreground">
-            CP Journey
-          </span>
-          <button
-            className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.05] px-2.5 py-1 font-mono text-[9px] uppercase text-muted-foreground transition hover:border-primary/40 hover:text-primary"
-            title="Share card coming soon"
-            type="button"
-          >
-            <Share2 className="h-3 w-3" aria-hidden="true" />
-            Share
-          </button>
-        </div>
-
-        <div className="mt-2 grid grid-cols-[1fr_68px] gap-2">
-          <div>
-            <p className="truncate font-mono text-[9px] uppercase text-tertiary">{safeCard.handle}</p>
-            <h2 className="mt-1 line-clamp-1 text-[1.65rem] font-semibold leading-none tracking-tight">
-              {safeCard.title}
-            </h2>
-            <p className="mt-1 truncate text-xs text-white/70">{safeCard.trait}</p>
-          </div>
-          <div className="rounded-xl border border-white/10 bg-white/[0.04] p-1.5 text-center">
-            <Trophy className="mx-auto h-3.5 w-3.5" style={{ color: accent }} aria-hidden="true" />
-            <p className="mt-1 text-[1.85rem] font-semibold leading-none" style={{ color: accent }}>
-              {safeCard.overallScore}
-            </p>
-            <p className="mt-1 font-mono text-[8px] uppercase text-muted-foreground">{safeCard.rankLabel}</p>
-          </div>
-        </div>
-
-        <div className="relative mt-2 h-[122px] shrink-0 overflow-hidden rounded-xl border border-white/10 bg-white/[0.04]">
-          <div
-            className="absolute inset-0 flex items-center justify-center text-5xl font-semibold text-white/20"
-            style={{ background: `linear-gradient(135deg, ${accent}33, rgba(255,255,255,0.04))` }}
-          >
-            {initials || "CP"}
-          </div>
-          {safeCard.photoUrl ? (
-            <div
-              aria-label={safeCard.photoAlt || safeCard.title}
-              className="relative h-full w-full bg-cover bg-center"
-              role="img"
-              style={{ backgroundImage: `url("${safeCard.photoUrl}")` }}
-            />
-          ) : null}
-          <div className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 bg-gradient-to-t from-black via-black/65 to-transparent p-2">
-            <p className="max-w-[170px] truncate font-mono text-[8px] uppercase text-white/55">{safeCard.photoSource}</p>
-            <span className="rounded-full px-2 py-1 font-mono text-[8px] uppercase text-black" style={{ backgroundColor: accent }}>
-              {safeCard.primaryPlatform || "all"}
-            </span>
-          </div>
-        </div>
-
-        <div className="mt-2 grid grid-cols-4 gap-1">
-          {safeCard.signatureStats.map((stat) => (
-            <div className="rounded-md border border-white/10 bg-black/25 px-1.5 py-1.5" key={stat.label}>
-              <p className="truncate font-mono text-[7px] uppercase text-muted-foreground">{stat.label}</p>
-              <p className="mt-0.5 truncate text-xs font-semibold">{stat.value}</p>
-            </div>
-          ))}
-        </div>
-
-        <div className="mt-2 grid grid-cols-3 gap-1">
-          {safeCard.metrics.map((metric) => (
-            <FlexCardMetricTile
-              accent={accent}
-              active={selectedMetric?.name === metric.name}
-              key={metric.name}
-              metric={metric}
-              onSelect={() => setSelectedMetric(metric)}
-            />
-          ))}
-        </div>
-
-        <div className="mt-2 min-h-[46px] rounded-lg border border-white/10 bg-black/25 p-2">
-          {selectedMetric ? (
-            <>
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[11px] font-semibold">{selectedMetric.name}</p>
-                <span className="font-mono text-[9px] uppercase" style={{ color: accent }}>
-                  {selectedMetric.label}
-                </span>
-              </div>
-              <p className="mt-1 line-clamp-2 text-[10px] leading-4 text-muted-foreground">{selectedMetric.detail}</p>
-            </>
-          ) : (
-            <p className="pt-1.5 text-center font-mono text-[9px] uppercase text-muted-foreground">
-              Click any stat for its scoring basis
-            </p>
-          )}
-        </div>
-
-        <div className="mt-2 flex flex-nowrap gap-1 overflow-hidden">
-          {safeCard.badges.slice(0, 3).map((badge) => (
-            <span
-              className="truncate rounded-full border border-white/10 bg-white/[0.04] px-2 py-1 text-[9px] text-muted-foreground"
-              key={badge}
-            >
-              {badge}
-            </span>
-          ))}
-        </div>
-      </div>
-    </article>
-  );
-}
-
-function FlexCardMetricTile({
-  active,
-  accent,
-  metric,
-  onSelect,
-}: {
-  active: boolean;
-  accent: string;
-  metric: FlexCard["metrics"][number];
-  onSelect: () => void;
-}) {
-  return (
-    <button
-      className={`rounded-lg border bg-black/25 p-2 text-left transition ${
-        active ? "border-primary/60" : "border-white/10 hover:border-white/25"
-      }`}
-      onClick={onSelect}
-      type="button"
-    >
-      <div className="flex items-start justify-between gap-2">
-        <p className="font-mono text-[8px] uppercase text-muted-foreground">{metric.name}</p>
-        <p className="text-sm font-semibold leading-none" style={{ color: accent }}>{metric.score}</p>
-      </div>
-      <div className="mt-1 h-1 overflow-hidden rounded-full bg-white/10">
-        <div
-          className="h-full rounded-full"
-          style={{ backgroundColor: accent, width: `${Math.max(5, Math.min(100, metric.score))}%` }}
-        />
-      </div>
-    </button>
-  );
-}
-
-const fallbackFlexCard: FlexCard = {
-  title: "Pattern Builder",
-  trait: "Core Builder",
-  tagline: "Sync a profile to generate a scored CP/DSA card.",
-  handle: "unsynced profile",
-  primaryPlatform: "all",
-  photoUrl: "",
-  photoSource: "generated",
-  photoAlt: "Pattern Builder flex card visual",
-  accentColor: "#2fd9f4",
-  overallScore: 0,
-  rankLabel: "Rookie card",
-  metrics: [
-    { name: "Speed", score: 0, label: "raw", detail: "No synced submissions yet" },
-    { name: "Accuracy", score: 0, label: "raw", detail: "No synced submissions yet" },
-    { name: "Consistency", score: 0, label: "raw", detail: "No active days yet" },
-    { name: "Power", score: 0, label: "raw", detail: "No difficulty evidence yet" },
-    { name: "Brains", score: 0, label: "raw", detail: "No topic evidence yet" },
-    { name: "Growth", score: 0, label: "raw", detail: "No rating evidence yet" },
-  ],
-  badges: ["sync data needed"],
-  signatureStats: [
-    { label: "Rating", value: "Unrated" },
-    { label: "Solved", value: "0" },
-    { label: "Top Skill", value: "Pending" },
-    { label: "Main Arena", value: "Profile" },
-  ],
-  source: "deterministic",
-};
-
-const dsaPatternChecklist = [
-  { label: "Arrays", aliases: ["arrays", "array"] },
-  { label: "Strings", aliases: ["strings", "string"] },
-  { label: "Hash Table", aliases: ["hash table", "hashmap", "hash map"] },
-  { label: "Two Pointers", aliases: ["two pointers"] },
-  { label: "Sliding Window", aliases: ["sliding window"] },
-  { label: "Binary Search", aliases: ["binary search"] },
-  { label: "Trees", aliases: ["trees", "tree"] },
-  { label: "Graphs", aliases: ["graphs", "graph"] },
-  { label: "Dynamic Programming", aliases: ["dynamic programming", "dp"] },
-  { label: "Heap", aliases: ["heap", "priority queue"] },
-  { label: "Greedy", aliases: ["greedy"] },
-  { label: "Data Structures", aliases: ["data structures", "stack", "queue", "linked list"] },
-];
-
-const cpTagChecklist = [
-  { label: "Implementation", aliases: ["implementation"], weight: "3x" },
-  { label: "Math", aliases: ["math", "number theory", "combinatorics"], weight: "3x" },
-  { label: "Greedy", aliases: ["greedy"], weight: "3x" },
-  { label: "Constructive", aliases: ["constructive algorithms", "constructive"], weight: "2x" },
-  { label: "Binary Search", aliases: ["binary search"], weight: "2x" },
-  { label: "Dynamic Programming", aliases: ["dynamic programming", "dp"], weight: "1x" },
-  { label: "Graphs", aliases: ["graphs", "graph"], weight: "1x" },
-  { label: "Data Structures", aliases: ["data structures"], weight: "1x" },
-];
-
-function LeetCodeFocusSection({ analysis }: { analysis: ProfileAnalysisResponse }) {
-  const mediumHard = analysis.difficultyAnalysis.mediumSolved + analysis.difficultyAnalysis.hardSolved;
-  const mediumHardShare = Math.round(ratioPercent(mediumHard, Math.max(1, analysis.overview.totalSolved)));
-  const volumeScore = clampUiScore(Math.round((Math.min(analysis.overview.totalSolved, 450) / 450) * 100));
-  const coverageScore = clampUiScore(Math.round(analysis.benchmark.coreCoverage));
-  const dsaScore = clampUiScore(Math.round(volumeScore * 0.38 + coverageScore * 0.27 + mediumHardShare * 0.2 + analysis.consistency.score * 0.15));
-  const coveredPatterns = dsaPatternChecklist.filter((topic) => topicStatus(analysis, topic.aliases).state !== "gap").length;
-
-  return (
-    <section className="grid gap-6 xl:grid-cols-[1.05fr_0.95fr]">
-      <div className="rounded-xl border border-orange-300/20 bg-[linear-gradient(135deg,rgba(245,166,35,0.12),rgba(5,5,5,0.34))] p-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <SectionHeader icon={Brain} eyebrow="leetcode dsa readout" title="Pattern readiness" />
-          <DomainScorePill color="#f5a623" label="DSA score" score={dsaScore} />
-        </div>
-        <div className="mt-5 grid gap-3 sm:grid-cols-4">
-          <DomainStat label="Question volume" value={analysis.overview.totalSolved} detail="Primary DSA signal" color="#f5a623" />
-          <DomainStat label="Medium+ hard" value={mediumHard} detail={`${mediumHardShare}% above easy`} color="#ffb454" />
-          <DomainStat label="Pattern coverage" value={`${coveredPatterns}/12`} detail={`${coverageScore}% benchmark`} color="#64f4ac" />
-          <DomainStat label="Practice rhythm" value={analysis.consistency.activeDays30} detail="Active days, 30d" color="#2fd9f4" />
-        </div>
-        <div className="mt-5 grid gap-3 md:grid-cols-[0.9fr_1.1fr]">
-          <WeightageCard
-            items={[
-              { label: "Solved volume", value: 38, color: "#f5a623" },
-              { label: "Pattern coverage", value: 27, color: "#64f4ac" },
-              { label: "Medium/hard depth", value: 20, color: "#ffb454" },
-              { label: "Consistency", value: 15, color: "#2fd9f4" },
-            ]}
-            note="LeetCode analysis intentionally gives problem amount and DSA pattern coverage more weight than contest/rating."
-            title="DSA weighting"
-          />
-          <ModeInsightCard
-            color="#f5a623"
-            eyebrow="ai dsa coach"
-            fallback="AI context will focus only on DSA patterns, solved volume, variety, consistency, and medium/hard conversion."
-            insight={analysis.aiInsights[0]}
-          />
-        </div>
-      </div>
-
-      <TopicChecklistPanel
-        color="#f5a623"
-        items={dsaPatternChecklist.map((topic) => ({
-          ...topicStatus(analysis, topic.aliases),
-          label: topic.label,
-          weight: "DSA",
-        }))}
-        title="Standard DSA variety"
-        subtitle="Coverage across common interview and DSA pattern families."
-      />
-    </section>
-  );
-}
-
-function CodeforcesFocusSection({ analysis }: { analysis: ProfileAnalysisResponse }) {
-  const codeforcesRating = analysis.ratingAnalysis.byPlatform.find((item) => item.platform === "codeforces");
-  const currentRating = codeforcesRating?.currentRating ?? analysis.ratingAnalysis.currentRating ?? null;
-  const contestCount = codeforcesRating?.contestCount ?? 0;
-  const ratingScore = currentRating ? clampUiScore(Math.round(((currentRating - 800) / 1200) * 100)) : 0;
-  const accuracyScore = clampUiScore(Math.round(analysis.overview.acceptanceRate30));
-  const cpTagScore = weightedCPTagCoverage(analysis);
-  const cpScore = clampUiScore(Math.round(ratingScore * 0.34 + analysis.velocity.score * 0.24 + accuracyScore * 0.2 + cpTagScore * 0.12 + analysis.consistency.score * 0.1));
-
-  return (
-    <section className="grid gap-6 xl:grid-cols-[1.05fr_0.95fr]">
-      <div className="rounded-xl border border-blue-300/20 bg-[linear-gradient(135deg,rgba(173,198,255,0.13),rgba(5,5,5,0.34))] p-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <SectionHeader icon={Target} eyebrow="codeforces cp readout" title="Contest pressure signal" />
-          <DomainScorePill color="#adc6ff" label="CP score" score={cpScore} />
-        </div>
-        <div className="mt-5 grid gap-3 sm:grid-cols-4">
-          <DomainStat label="Rating" value={currentRating ?? "Unrated"} detail={`${contestCount} rated events`} color="#adc6ff" />
-          <DomainStat label="90d rating" value={analysis.ratingAnalysis.change90Days > 0 ? `+${analysis.ratingAnalysis.change90Days}` : analysis.ratingAnalysis.change90Days} detail={analysis.ratingAnalysis.momentum} color="#ddb7ff" />
-          <DomainStat label="Speed" value={`${analysis.velocity.acceptedPerActiveDay30}/day`} detail="Accepted per active day" color="#2fd9f4" />
-          <DomainStat label="Accuracy" value={`${analysis.overview.acceptanceRate30}%`} detail="Recent acceptance" color="#64f4ac" />
-        </div>
-        <div className="mt-5 grid gap-3 md:grid-cols-[0.9fr_1.1fr]">
-          <WeightageCard
-            items={[
-              { label: "Rating/contests", value: 34, color: "#adc6ff" },
-              { label: "Speed", value: 24, color: "#2fd9f4" },
-              { label: "Accuracy", value: 20, color: "#64f4ac" },
-              { label: "CP tags", value: 12, color: "#ffb454" },
-              { label: "Consistency", value: 10, color: "#ddb7ff" },
-            ]}
-            note="Codeforces analysis prioritizes contest pressure: rating, speed, accuracy, and high-frequency CP tags."
-            title="CP weighting"
-          />
-          <ModeInsightCard
-            color="#adc6ff"
-            eyebrow="ai cp coach"
-            fallback="AI context will answer as a competitive-programming coach, prioritizing rating, contests, speed, accuracy, and upsolving."
-            insight={analysis.aiInsights[0]}
-          />
-        </div>
-      </div>
-
-      <TopicChecklistPanel
-        color="#adc6ff"
-        items={cpTagChecklist.map((topic) => ({
-          ...topicStatus(analysis, topic.aliases),
-          label: topic.label,
-          weight: topic.weight,
-        }))}
-        title="CP priority tags"
-        subtitle="Implementation, math, and greedy are weighted highest for Codeforces-style performance."
-      />
-    </section>
-  );
-}
-
-function DomainScorePill({
-  color,
-  label,
-  score,
-}: {
-  color: string;
-  label: string;
-  score: number;
-}) {
-  return (
-    <div className="rounded-xl border border-white/10 bg-black/25 px-4 py-3 text-right">
-      <p className="font-mono text-[10px] uppercase text-muted-foreground">{label}</p>
-      <p className="mt-1 text-4xl font-semibold" style={{ color }}>
-        {score}
-      </p>
-    </div>
-  );
-}
-
-function DomainStat({
-  color,
-  detail,
-  label,
-  value,
-}: {
-  color: string;
-  detail: string;
-  label: string;
-  value: number | string;
-}) {
-  return (
-    <div className="rounded-lg border border-white/10 bg-black/25 p-3">
-      <p className="font-mono text-[9px] uppercase text-muted-foreground">{label}</p>
-      <p className="mt-2 text-xl font-semibold" style={{ color }}>{value}</p>
-      <p className="mt-1 text-[11px] leading-4 text-muted-foreground">{detail}</p>
-    </div>
-  );
-}
-
-function WeightageCard({
-  items,
-  note,
-  title,
-}: {
-  items: Array<{ label: string; value: number; color: string }>;
-  note: string;
-  title: string;
-}) {
-  return (
-    <div className="rounded-lg border border-white/10 bg-black/25 p-4">
-      <p className="font-mono text-[10px] uppercase text-tertiary">{title}</p>
-      <div className="mt-3 grid gap-2">
-        {items.map((item) => (
-          <div className="grid grid-cols-[105px_1fr_32px] items-center gap-2" key={item.label}>
-            <span className="truncate text-xs text-muted-foreground">{item.label}</span>
-            <span className="h-2 overflow-hidden rounded-full bg-white/10">
-              <span className="block h-full rounded-full" style={{ width: `${item.value}%`, backgroundColor: item.color }} />
-            </span>
-            <span className="text-right font-mono text-[9px] text-muted-foreground">{item.value}%</span>
-          </div>
-        ))}
-      </div>
-      <p className="mt-3 text-[11px] leading-5 text-muted-foreground">{note}</p>
-    </div>
-  );
-}
-
-function ModeInsightCard({
-  color,
-  eyebrow,
-  fallback,
-  insight,
-}: {
-  color: string;
-  eyebrow: string;
-  fallback: string;
-  insight?: AIInsight;
-}) {
-  return (
-    <div className="rounded-lg border border-white/10 bg-black/25 p-4">
-      <div className="flex items-center justify-between gap-3">
-        <p className="font-mono text-[10px] uppercase" style={{ color }}>{eyebrow}</p>
-        {insight ? (
-          <span className="font-mono text-[9px] text-muted-foreground">{insight.confidence}%</span>
-        ) : null}
-      </div>
-      {insight ? (
-        <>
-          <h3 className="mt-2 text-sm font-semibold">{insight.title}</h3>
-          <p className="mt-2 line-clamp-3 text-xs leading-5 text-muted-foreground">{insight.insight}</p>
-          <p className="mt-2 border-l pl-3 text-[11px] leading-5 text-muted-foreground" style={{ borderColor: color }}>
-            {insight.evidence}
-          </p>
-        </>
-      ) : (
-        <p className="mt-2 text-xs leading-5 text-muted-foreground">{fallback}</p>
-      )}
-    </div>
-  );
-}
-
-function TopicChecklistPanel({
-  color,
-  items,
-  subtitle,
-  title,
-}: {
-  color: string;
-  items: Array<{ label: string; solved: number; expected: number; state: string; weight: string }>;
-  subtitle: string;
-  title: string;
-}) {
-  const covered = items.filter((item) => item.state === "covered").length;
-  const watched = items.filter((item) => item.state === "watch").length;
-  const gaps = items.filter((item) => item.state === "gap").length;
-
-  return (
-    <div className="rounded-xl border border-white/10 bg-black/25 p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="font-mono text-[10px] uppercase" style={{ color }}>{title}</p>
-          <h3 className="mt-1 text-xl font-semibold">{covered} covered, {gaps} gaps</h3>
-          <p className="mt-2 text-xs leading-5 text-muted-foreground">{subtitle}</p>
-        </div>
-        <div className="rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-right">
-          <p className="text-lg font-semibold" style={{ color }}>{covered}/{items.length}</p>
-          <p className="font-mono text-[9px] uppercase text-muted-foreground">{watched} watch</p>
-        </div>
-      </div>
-      <div className="mt-4 grid gap-2 sm:grid-cols-2">
-        {items.map((item) => (
-          <div className="rounded-lg border border-white/10 bg-black/25 p-3" key={item.label}>
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-sm font-semibold">{item.label}</p>
-              <span className={`rounded-full px-2 py-1 font-mono text-[8px] uppercase ${topicStateClass(item.state)}`}>
-                {item.state}
-              </span>
-            </div>
-            <div className="mt-2 flex items-center justify-between gap-3">
-              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
-                <div
-                  className="h-full rounded-full"
-                  style={{
-                    width: `${Math.min(100, Math.max(6, ratioPercent(item.solved, Math.max(1, item.expected))))}%`,
-                    backgroundColor: topicStateColor(item.state, color),
-                  }}
-                />
-              </div>
-              <span className="font-mono text-[9px] text-muted-foreground">
-                {item.solved}/{item.expected || "-"}
-              </span>
-            </div>
-            <p className="mt-2 font-mono text-[8px] uppercase text-muted-foreground">weight {item.weight}</p>
-          </div>
-        ))}
-      </div>
     </div>
   );
 }
@@ -1188,7 +674,7 @@ function OpportunityPanel({ analysis }: { analysis: ProfileAnalysisResponse }) {
       <div className="mt-4 rounded-lg border border-white/10 bg-black/20 p-3">
         <p className="font-mono text-[10px] uppercase text-tertiary">primary move</p>
         <p className="mt-1 text-sm font-semibold">
-          {topRecommendation?.title ?? "Sync more submissions before acting"}
+          {topRecommendation?.title ?? "AI recommendation pending"}
         </p>
       </div>
     </div>
@@ -1528,7 +1014,7 @@ function ProfileNarrativePanel({ narrative }: { narrative?: ProfileNarrative | n
     strengths: [],
     weaknesses: [],
     behaviorPatterns: [],
-    source: "deterministic",
+    source: "ai-unavailable",
   };
 
   return (
@@ -1536,7 +1022,7 @@ function ProfileNarrativePanel({ narrative }: { narrative?: ProfileNarrative | n
       <div className="flex flex-wrap items-start justify-between gap-3">
         <SectionHeader icon={Brain} eyebrow="profile readout" title="Strengths, risks, behavior" />
         <span className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-1 font-mono text-[10px] uppercase text-muted-foreground">
-          {safeNarrative.source === "ai" ? "ai generated" : "deterministic"}
+          {safeNarrative.source === "ai" ? "ai generated" : "ai pending"}
         </span>
       </div>
 
@@ -1593,7 +1079,7 @@ function NarrativeColumn({
           ))
         ) : (
           <p className="rounded-lg border border-white/10 bg-black/20 p-3 text-xs text-muted-foreground">
-            Sync more evidence to populate this readout.
+            AI readout is unavailable right now. The metrics and evidence sections are still based on synced data.
           </p>
         )}
       </div>
@@ -1635,7 +1121,7 @@ function CoachPanel({
             </>
           ) : (
             <p className="mt-3 text-sm text-muted-foreground">
-              AI readout is unavailable. Deterministic recommendations are still shown from synced data.
+              AI readout is unavailable right now. Deterministic metrics and evidence are still shown above.
             </p>
           )}
           {supportingInsights.length ? (
@@ -1660,7 +1146,7 @@ function CoachPanel({
             ))
           ) : (
             <p className="rounded-lg border border-white/10 bg-black/25 p-4 text-sm text-muted-foreground">
-              No recommendations are available yet. Sync more profile data to generate action items.
+              AI recommendations are unavailable right now. Use the benchmark, topic evidence, and question quality sections as the current action basis.
             </p>
           )}
         </div>
@@ -1756,118 +1242,6 @@ function PlatformCard({ platform }: { platform: PlatformAnalysis }) {
       </div>
     </div>
   );
-}
-
-function topicStatus(analysis: ProfileAnalysisResponse, aliases: string[]) {
-  const signals = [
-    ...analysis.topicAnalysis.strong,
-    ...analysis.topicAnalysis.weak,
-    ...analysis.topicAnalysis.gaps,
-  ];
-  const signal = signals.find((item) => topicMatches(item.topic, aliases));
-  if (signal) {
-    return {
-      solved: signal.solved,
-      expected: signal.expectedSolved,
-      state: statusToTopicState(signal.status),
-    };
-  }
-
-  const benchmark = analysis.benchmark.topics.find((item) => topicMatches(item.topic, aliases));
-  if (benchmark) {
-    return {
-      solved: benchmark.actualSolved,
-      expected: benchmark.expectedSolved,
-      state: statusToTopicState(benchmark.status),
-    };
-  }
-
-  const topTopic = analysis.platformBreakdown
-    .flatMap((platform) => platform.topTopics)
-    .find((item) => topicMatches(item.name, aliases));
-  if (topTopic) {
-    return {
-      solved: topTopic.solved,
-      expected: Math.max(5, topTopic.solved),
-      state: topTopic.solved > 0 ? "covered" : "gap",
-    };
-  }
-
-  return { solved: 0, expected: 5, state: "gap" };
-}
-
-function weightedCPTagCoverage(analysis: ProfileAnalysisResponse) {
-  let earned = 0;
-  let possible = 0;
-
-  for (const topic of cpTagChecklist) {
-    const weight = Number.parseInt(topic.weight, 10) || 1;
-    const status = topicStatus(analysis, topic.aliases);
-    possible += weight;
-    if (status.state === "covered") {
-      earned += weight;
-    } else if (status.state === "watch") {
-      earned += weight * 0.5;
-    }
-  }
-
-  return ratioPercent(earned, possible);
-}
-
-function topicMatches(topic: string, aliases: string[]) {
-  const normalizedTopic = normalizeTopicName(topic);
-  return aliases.some((alias) => {
-    const normalizedAlias = normalizeTopicName(alias);
-    return normalizedTopic === normalizedAlias || normalizedTopic.includes(normalizedAlias) || normalizedAlias.includes(normalizedTopic);
-  });
-}
-
-function statusToTopicState(status: string) {
-  switch (status) {
-    case "ahead":
-    case "on_track":
-      return "covered";
-    case "watch":
-    case "weak":
-      return "watch";
-    default:
-      return "gap";
-  }
-}
-
-function topicStateClass(state: string) {
-  switch (state) {
-    case "covered":
-      return "border border-emerald-300/25 bg-emerald-300/10 text-emerald-200";
-    case "watch":
-      return "border border-yellow-300/25 bg-yellow-300/10 text-yellow-100";
-    default:
-      return "border border-red-300/25 bg-red-300/10 text-red-100";
-  }
-}
-
-function topicStateColor(state: string, fallback: string) {
-  switch (state) {
-    case "covered":
-      return "#64f4ac";
-    case "watch":
-      return "#ffb454";
-    case "gap":
-      return "#ff6b6b";
-    default:
-      return fallback;
-  }
-}
-
-function ratioPercent(numerator: number, denominator: number) {
-  if (denominator <= 0) {
-    return 0;
-  }
-  return Math.round((numerator / denominator) * 100);
-}
-
-function clampUiScore(value: number) {
-  return Math.max(0, Math.min(100, value));
 }
 
 function statusLabel(status: string) {

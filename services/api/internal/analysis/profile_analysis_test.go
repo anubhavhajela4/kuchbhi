@@ -73,8 +73,8 @@ func TestBuildProfileAnalysisUsesSyncedPlatformEvidence(t *testing.T) {
 	if len(result.TopicAnalysis.Strong) == 0 || result.TopicAnalysis.Strong[0].Topic != "Implementation" {
 		t.Fatalf("expected implementation as top strength, got %#v", result.TopicAnalysis.Strong)
 	}
-	if len(result.Recommendations) == 0 {
-		t.Fatal("expected deterministic recommendations")
+	if len(result.Recommendations) != 0 || len(result.AIInsights) != 0 {
+		t.Fatalf("expected coaching copy to wait for AI output, got recommendations=%#v insights=%#v", result.Recommendations, result.AIInsights)
 	}
 	if result.Velocity.AcceptedPerActiveDay30 == 0 {
 		t.Fatal("expected velocity metrics from activity window")
@@ -88,8 +88,11 @@ func TestBuildProfileAnalysisUsesSyncedPlatformEvidence(t *testing.T) {
 	if result.QuestionQuality.Score == 0 || len(result.QuestionQuality.Items) != 1 {
 		t.Fatalf("expected recent question quality scoring, got %#v", result.QuestionQuality)
 	}
-	if len(result.ProfileNarrative.Strengths) == 0 || len(result.ProfileNarrative.Weaknesses) == 0 || len(result.ProfileNarrative.BehaviorPatterns) == 0 {
-		t.Fatalf("expected profile narrative buckets, got %#v", result.ProfileNarrative)
+	if result.ProfileNarrative.Source != "ai-unavailable" || len(result.ProfileNarrative.Strengths) != 0 || len(result.ProfileNarrative.Weaknesses) != 0 || len(result.ProfileNarrative.BehaviorPatterns) != 0 {
+		t.Fatalf("expected empty AI-owned profile narrative fallback, got %#v", result.ProfileNarrative)
+	}
+	if result.ModeFocus.Mode != "codeforces" || result.ModeFocus.Score == 0 || len(result.ModeFocus.Checklist) == 0 {
+		t.Fatalf("expected backend mode focus metrics, got %#v", result.ModeFocus)
 	}
 	if result.FlexCard.Title == "" || result.FlexCard.OverallScore == 0 || len(result.FlexCard.Metrics) != 6 {
 		t.Fatalf("expected generated flex card, got %#v", result.FlexCard)
@@ -177,6 +180,9 @@ func TestBuildProfileAnalysisSupportsModeFilteringAndAggregateRatingPriority(t *
 	}
 	if leetcodeOnly.Overview.TotalSolved != 200 {
 		t.Fatalf("expected leetcode solved count 200, got %d", leetcodeOnly.Overview.TotalSolved)
+	}
+	if leetcodeOnly.ModeFocus.Mode != "leetcode" || leetcodeOnly.ModeFocus.Score == 0 || len(leetcodeOnly.ModeFocus.Checklist) == 0 {
+		t.Fatalf("expected leetcode mode focus metrics, got %#v", leetcodeOnly.ModeFocus)
 	}
 }
 
@@ -273,7 +279,7 @@ func TestApplyAICoachPrependsAIOutputWithoutDroppingDeterministicSignals(t *test
 				},
 			},
 			FlexCard: FlexCard{
-				Title:   "Math Maestro",
+				Title:   "Metric Ace",
 				Trait:   "Pattern Brain",
 				Tagline: "1540 rating with math-heavy strengths and a clear graph gap.",
 			},
@@ -301,8 +307,34 @@ func TestApplyAICoachPrependsAIOutputWithoutDroppingDeterministicSignals(t *test
 	if result.ProfileNarrative.Source != "ai" || len(result.ProfileNarrative.Strengths) != 1 {
 		t.Fatalf("expected AI profile narrative to replace fallback, got %#v", result.ProfileNarrative)
 	}
-	if result.FlexCard.Source != "ai-polished" || result.FlexCard.Title != "Math Maestro" || result.FlexCard.Trait != "Pattern Brain" {
+	if result.FlexCard.Source != "ai-polished" || result.FlexCard.Title != "Metric Ace" || result.FlexCard.Trait != "Pattern Brain" {
 		t.Fatalf("expected AI flex card copy to polish deterministic card, got %#v", result.FlexCard)
+	}
+}
+
+func TestApplyAICoachDoesNotOverwritePersistedFlexCard(t *testing.T) {
+	result := &ProfileAnalysisResponse{
+		FlexCard: FlexCard{
+			Title:   "Stable Card",
+			Trait:   "Saved Trait",
+			Tagline: "Saved tagline.",
+			Source:  "persisted",
+		},
+	}
+	service := NewService(nil, staticCoachProvider{
+		response: AICoachResponse{
+			FlexCard: FlexCard{
+				Title:   "New Card",
+				Trait:   "New Trait",
+				Tagline: "New tagline.",
+			},
+		},
+	})
+
+	service.applyAICoach(context.Background(), result)
+
+	if result.FlexCard.Title != "Stable Card" || result.FlexCard.Trait != "Saved Trait" || result.FlexCard.Tagline != "Saved tagline." || result.FlexCard.Source != "persisted" {
+		t.Fatalf("expected persisted flex card copy to remain stable, got %#v", result.FlexCard)
 	}
 }
 
