@@ -142,6 +142,7 @@ export type ProfileAnalysisResponse = {
   splitComparison: SplitComparison;
   questionQuality: QuestionQualityAnalysis;
   profileNarrative: ProfileNarrative;
+  flexCard: FlexCard;
   skillScores: SkillScore[];
   recommendations: AnalysisRecommendation[];
   aiInsights: AIInsight[];
@@ -188,6 +189,7 @@ export type PlatformAnalysis = {
   currentRating?: number | null;
   maxRating?: number | null;
   ratingChange90: number;
+  avatarUrl: string;
   topTopics: TopicScore[];
   difficultyMix: Record<string, number>;
   dataNotes: string[];
@@ -373,6 +375,36 @@ export type ProfileNarrativeItem = {
   detail: string;
   evidence: string;
   confidence: number;
+};
+
+export type FlexCard = {
+  title: string;
+  trait: string;
+  tagline: string;
+  handle: string;
+  primaryPlatform: string;
+  photoUrl: string;
+  photoSource: string;
+  photoAlt: string;
+  accentColor: string;
+  overallScore: number;
+  rankLabel: string;
+  metrics: FlexCardMetric[];
+  badges: string[];
+  signatureStats: FlexCardStat[];
+  source: "deterministic" | "ai-polished" | string;
+};
+
+export type FlexCardMetric = {
+  name: string;
+  score: number;
+  label: string;
+  detail: string;
+};
+
+export type FlexCardStat = {
+  label: string;
+  value: string;
 };
 
 export type AnalysisRecommendation = {

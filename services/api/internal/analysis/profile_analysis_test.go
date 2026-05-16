@@ -22,6 +22,7 @@ func TestBuildProfileAnalysisUsesSyncedPlatformEvidence(t *testing.T) {
 				EasySolved:     40,
 				MediumSolved:   65,
 				HardSolved:     15,
+				AvatarURL:      "https://example.com/cf-avatar.png",
 				TopicStats: []analysisTopicStat{
 					{Name: "implementation", Solved: 45},
 					{Name: "graphs", Solved: 12},
@@ -89,6 +90,12 @@ func TestBuildProfileAnalysisUsesSyncedPlatformEvidence(t *testing.T) {
 	}
 	if len(result.ProfileNarrative.Strengths) == 0 || len(result.ProfileNarrative.Weaknesses) == 0 || len(result.ProfileNarrative.BehaviorPatterns) == 0 {
 		t.Fatalf("expected profile narrative buckets, got %#v", result.ProfileNarrative)
+	}
+	if result.FlexCard.Title == "" || result.FlexCard.OverallScore == 0 || len(result.FlexCard.Metrics) != 6 {
+		t.Fatalf("expected generated flex card, got %#v", result.FlexCard)
+	}
+	if result.FlexCard.PhotoURL != "https://example.com/cf-avatar.png" {
+		t.Fatalf("expected profile avatar to be used for flex card, got %q", result.FlexCard.PhotoURL)
 	}
 }
 
@@ -265,6 +272,11 @@ func TestApplyAICoachPrependsAIOutputWithoutDroppingDeterministicSignals(t *test
 					{Title: "Rating base", Detail: "The rating is meaningful.", Evidence: "1540 current rating.", Confidence: 82},
 				},
 			},
+			FlexCard: FlexCard{
+				Title:   "Math Maestro",
+				Trait:   "Pattern Brain",
+				Tagline: "1540 rating with math-heavy strengths and a clear graph gap.",
+			},
 			Recommendations: []AnalysisRecommendation{
 				{
 					ID:         "ai-coach-primary",
@@ -288,6 +300,9 @@ func TestApplyAICoachPrependsAIOutputWithoutDroppingDeterministicSignals(t *test
 	}
 	if result.ProfileNarrative.Source != "ai" || len(result.ProfileNarrative.Strengths) != 1 {
 		t.Fatalf("expected AI profile narrative to replace fallback, got %#v", result.ProfileNarrative)
+	}
+	if result.FlexCard.Source != "ai-polished" || result.FlexCard.Title != "Math Maestro" || result.FlexCard.Trait != "Pattern Brain" {
+		t.Fatalf("expected AI flex card copy to polish deterministic card, got %#v", result.FlexCard)
 	}
 }
 

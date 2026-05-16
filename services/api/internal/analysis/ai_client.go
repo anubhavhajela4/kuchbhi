@@ -52,7 +52,7 @@ func (provider *OpenRouterCoachProvider) GenerateCoach(ctx context.Context, resu
 	requestBody, err := json.Marshal(openRouterChatRequest{
 		Model:          provider.model,
 		Temperature:    0.2,
-		MaxTokens:      850,
+		MaxTokens:      950,
 		ResponseFormat: openRouterResponseFormat{Type: "json_object"},
 		Messages: []openRouterMessage{
 			{
@@ -80,6 +80,11 @@ Return this exact JSON shape:
     "weaknesses": [{"title": "short label", "detail": "one-line criticism", "evidence": "numeric evidence", "confidence": 0-100}],
     "behaviorPatterns": [{"title": "short label", "detail": "one-line behavioral pattern", "evidence": "numeric evidence", "confidence": 0-100}]
   },
+  "flexCard": {
+    "title": "one or two word persona",
+    "trait": "one or two word trait",
+    "tagline": "one compact flex line grounded in the supplied metrics"
+  },
   "recommendations": [
     {"id": "ai-coach-primary", "priority": "high|medium|low", "title": "short action title", "reason": "why this is the next move", "actions": ["action 1", "action 2"], "confidence": 0-100}
   ]
@@ -90,6 +95,8 @@ Rules:
 - Include 2 strengths, 2 weaknesses, and 2 behaviorPatterns.
 - Appreciate rating, math skill, CP instincts, or topic strengths when the payload supports it.
 - Criticize consistency gaps, low topic variety, bursty activity, low revisit/upsolve signal, or stale contest signal when supported.
+- flexCard should only polish the persona copy; do not change scores, rank, photo, or metric values.
+- Keep flexCard title and trait under 24 characters each, and tagline under 120 characters.
 - Do not claim missed contests unless contest/rating evidence supports that; when uncertain, say rated contest signal is thin or stale.
 - For leetcode mode, make the recommendation DSA-pattern focused.
 - For codeforces mode, make it contest/upsolving focused.
@@ -182,6 +189,7 @@ type aiPromptPayload struct {
 	Benchmark          BenchmarkAnalysis        `json:"benchmark"`
 	QuestionQuality    QuestionQualityAnalysis  `json:"questionQuality"`
 	ProfileNarrative   ProfileNarrative         `json:"profileNarrative"`
+	FlexCard           FlexCard                 `json:"flexCard"`
 	SkillScores        []SkillScore             `json:"skillScores"`
 	PlatformBreakdown  []aiPlatformPromptSignal `json:"platformBreakdown"`
 }
@@ -244,6 +252,7 @@ func buildAIPromptPayload(result *ProfileAnalysisResponse) aiPromptPayload {
 		Benchmark:          trimBenchmarkForAI(result.Benchmark),
 		QuestionQuality:    trimQuestionQualityForAI(result.QuestionQuality),
 		ProfileNarrative:   result.ProfileNarrative,
+		FlexCard:           trimFlexCardForAI(result.FlexCard),
 		SkillScores:        result.SkillScores,
 		PlatformBreakdown:  platforms,
 	}
@@ -261,6 +270,14 @@ func trimQuestionQualityForAI(quality QuestionQualityAnalysis) QuestionQualityAn
 		quality.Items = quality.Items[:5]
 	}
 	return quality
+}
+
+func trimFlexCardForAI(card FlexCard) FlexCard {
+	card.PhotoURL = ""
+	card.PhotoSource = ""
+	card.PhotoAlt = ""
+	card.AccentColor = ""
+	return card
 }
 
 func decodeCoachJSON(content string) (AICoachResponse, error) {
@@ -317,8 +334,9 @@ func sanitizeCoachResponse(coach AICoachResponse) AICoachResponse {
 	}
 
 	narrative := sanitizeProfileNarrative(coach.ProfileNarrative)
+	flexCard := sanitizeAIFlexCard(coach.FlexCard)
 
-	return AICoachResponse{Insights: insights, ProfileNarrative: narrative, Recommendations: recommendations}
+	return AICoachResponse{Insights: insights, ProfileNarrative: narrative, FlexCard: flexCard, Recommendations: recommendations}
 }
 
 func sanitizeProfileNarrative(narrative ProfileNarrative) ProfileNarrative {
@@ -346,6 +364,15 @@ func sanitizeNarrativeItems(items []ProfileNarrativeItem, limit int) []ProfileNa
 		}
 	}
 	return cleaned
+}
+
+func sanitizeAIFlexCard(card FlexCard) FlexCard {
+	return FlexCard{
+		Title:   trimToLength(strings.TrimSpace(card.Title), 24),
+		Trait:   trimToLength(strings.TrimSpace(card.Trait), 24),
+		Tagline: trimToLength(strings.TrimSpace(card.Tagline), 120),
+		Source:  "ai",
+	}
 }
 
 func normalizeAIRecommendationID(id string) string {

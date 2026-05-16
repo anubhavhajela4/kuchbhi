@@ -39,6 +39,7 @@ type platformAnalysisData struct {
 	EasySolved             int
 	MediumSolved           int
 	HardSolved             int
+	AvatarURL              string
 	TopicStats             []analysisTopicStat
 	ContestRanking         analysisContestRanking
 	DifficultyDistribution map[string]int
@@ -87,6 +88,7 @@ func (r *Repository) LoadProfileAnalysisData(ctx context.Context, userID string)
 			COALESCE(stats.easy_solved, 0),
 			COALESCE(stats.medium_solved, 0),
 			COALESCE(stats.hard_solved, 0),
+			COALESCE(stats.avatar_url, ''),
 			COALESCE(stats.topic_stats, '[]'::jsonb),
 			COALESCE(stats.contest_ranking, '{}'::jsonb),
 			COALESCE(activity.difficulty_distribution, '{}'::jsonb),
@@ -127,6 +129,7 @@ func (r *Repository) LoadProfileAnalysisData(ctx context.Context, userID string)
 			&item.EasySolved,
 			&item.MediumSolved,
 			&item.HardSolved,
+			&item.AvatarURL,
 			&topicStatsBytes,
 			&contestRankingBytes,
 			&difficultyBytes,

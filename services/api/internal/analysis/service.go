@@ -183,6 +183,7 @@ func buildProfileAnalysis(data *profileAnalysisData, now time.Time, mode string)
 	response.QuestionQuality = buildQuestionQualityAnalysis(data.RecentProblems, response)
 	response.ProfileNarrative = buildProfileNarrative(response)
 	response.SkillScores = buildSkillScores(response)
+	response.FlexCard = buildFlexCard(response)
 	response.Recommendations = buildRecommendations(response)
 	response.AIInsights = buildAIInsights(response)
 
@@ -212,6 +213,9 @@ func (s *Service) applyAICoach(ctx context.Context, result *ProfileAnalysisRespo
 		}
 		result.ProfileNarrative = coach.ProfileNarrative
 	}
+	if hasFlexCardCopy(coach.FlexCard) {
+		applyFlexCardCopy(&result.FlexCard, coach.FlexCard)
+	}
 	if len(coach.Recommendations) > 0 {
 		result.Recommendations = append(coach.Recommendations, result.Recommendations...)
 	}
@@ -219,6 +223,26 @@ func (s *Service) applyAICoach(ctx context.Context, result *ProfileAnalysisRespo
 
 func hasProfileNarrative(narrative ProfileNarrative) bool {
 	return len(narrative.Strengths) > 0 || len(narrative.Weaknesses) > 0 || len(narrative.BehaviorPatterns) > 0
+}
+
+func hasFlexCardCopy(card FlexCard) bool {
+	return strings.TrimSpace(card.Title) != "" || strings.TrimSpace(card.Trait) != "" || strings.TrimSpace(card.Tagline) != ""
+}
+
+func applyFlexCardCopy(target *FlexCard, copy FlexCard) {
+	if target == nil {
+		return
+	}
+	if title := strings.TrimSpace(copy.Title); title != "" {
+		target.Title = title
+	}
+	if trait := strings.TrimSpace(copy.Trait); trait != "" {
+		target.Trait = trait
+	}
+	if tagline := strings.TrimSpace(copy.Tagline); tagline != "" {
+		target.Tagline = tagline
+	}
+	target.Source = "ai-polished"
 }
 
 func (s *Service) logAICoachFailure(err error) {
@@ -270,6 +294,7 @@ func buildPlatformAnalysis(rows []platformAnalysisData, ratings map[string]Platf
 			CurrentRating:           currentRating,
 			MaxRating:               maxRating,
 			RatingChange90:          signal.Change90Days,
+			AvatarURL:               strings.TrimSpace(row.AvatarURL),
 			TopTopics:               topics,
 			DifficultyMix:           row.DifficultyDistribution,
 			DataNotes:               row.DataNotes,
@@ -807,6 +832,376 @@ func buildProfileNarrative(result *ProfileAnalysisResponse) ProfileNarrative {
 		Weaknesses:       limitNarrativeItems(weaknesses, 3),
 		BehaviorPatterns: limitNarrativeItems(behaviors, 3),
 		Source:           "deterministic",
+	}
+}
+
+func buildFlexCard(result *ProfileAnalysisResponse) FlexCard {
+	metrics := buildFlexCardMetrics(result)
+	overall := flexOverallScore(metrics)
+	primary := primaryFlexPlatform(result)
+	title := deterministicFlexTitle(result, metrics)
+	trait := deterministicFlexTrait(result, metrics)
+	handle := flexCardHandle(primary, result)
+	photoURL, photoSource := flexCardPhoto(primary, title, trait, handle)
+
+	return FlexCard{
+		Title:           title,
+		Trait:           trait,
+		Tagline:         deterministicFlexTagline(result, title, trait),
+		Handle:          handle,
+		PrimaryPlatform: primary.Platform,
+		PhotoURL:        photoURL,
+		PhotoSource:     photoSource,
+		PhotoAlt:        fmt.Sprintf("%s flex card visual", title),
+		AccentColor:     flexAccentColor(primary.Platform, title),
+		OverallScore:    overall,
+		RankLabel:       flexRankLabel(overall),
+		Metrics:         metrics,
+		Badges:          buildFlexBadges(result),
+		SignatureStats:  buildFlexSignatureStats(result, primary),
+		Source:          "deterministic",
+	}
+}
+
+func buildFlexCardMetrics(result *ProfileAnalysisResponse) []FlexCardMetric {
+	speed := clampInt(result.Velocity.Score, 0, 100)
+
+	accuracyBase := result.Overview.AcceptanceRate30
+	if result.Overview.TotalSubmissions30 == 0 && result.Overview.TotalSolved > 0 {
+		accuracyBase = 55
+	}
+	accuracy := clampInt(int(math.Round(accuracyBase*0.86+minFloat(float64(result.Overview.Accepted30), 20)*0.7)), 0, 100)
+
+	consistency := clampInt(result.Consistency.Score, 0, 100)
+	power := clampInt(int(math.Round(result.PlatformBreakdownMediumHardShare()*0.52+ratingPowerScore(result.RatingAnalysis.CurrentRating)*0.32+minFloat(float64(result.DifficultyAnalysis.HardSolved), 35)*0.45)), 0, 100)
+	brains := clampInt(int(math.Round(result.Benchmark.CoreCoverage*0.56+float64(len(result.TopicAnalysis.Strong))*9+flexTopicBrainBonus(result.TopicAnalysis.Strong))), 0, 100)
+	growth := clampInt(result.Growth.Score, 0, 100)
+
+	return []FlexCardMetric{
+		{
+			Name:   "Speed",
+			Score:  speed,
+			Label:  flexMetricLabel(speed),
+			Detail: fmt.Sprintf("%.1f accepted per active day", result.Velocity.AcceptedPerActiveDay30),
+		},
+		{
+			Name:   "Accuracy",
+			Score:  accuracy,
+			Label:  flexMetricLabel(accuracy),
+			Detail: fmt.Sprintf("%.1f%% recent acceptance", result.Overview.AcceptanceRate30),
+		},
+		{
+			Name:   "Consistency",
+			Score:  consistency,
+			Label:  flexMetricLabel(consistency),
+			Detail: fmt.Sprintf("%d active days in 30 days", result.Consistency.ActiveDays30),
+		},
+		{
+			Name:   "Power",
+			Score:  power,
+			Label:  flexMetricLabel(power),
+			Detail: fmt.Sprintf("%.1f%% medium/hard share", result.PlatformBreakdownMediumHardShare()),
+		},
+		{
+			Name:   "Brains",
+			Score:  brains,
+			Label:  flexMetricLabel(brains),
+			Detail: fmt.Sprintf("%.0f%% benchmark coverage", result.Benchmark.CoreCoverage),
+		},
+		{
+			Name:   "Growth",
+			Score:  growth,
+			Label:  flexMetricLabel(growth),
+			Detail: fmt.Sprintf("%+d rating in 90 days", result.Growth.RatingChange90),
+		},
+	}
+}
+
+func flexOverallScore(metrics []FlexCardMetric) int {
+	weights := map[string]float64{
+		"Speed":       0.16,
+		"Accuracy":    0.15,
+		"Consistency": 0.18,
+		"Power":       0.18,
+		"Brains":      0.19,
+		"Growth":      0.14,
+	}
+	total := 0.0
+	weightTotal := 0.0
+	for _, metric := range metrics {
+		weight := weights[metric.Name]
+		if weight <= 0 {
+			continue
+		}
+		total += float64(metric.Score) * weight
+		weightTotal += weight
+	}
+	if weightTotal == 0 {
+		return 0
+	}
+	return clampInt(int(math.Round(total/weightTotal)), 0, 100)
+}
+
+func ratingPowerScore(rating *int) float64 {
+	if rating == nil {
+		return 35
+	}
+	return minFloat(100, maxFloat(25, (float64(*rating)-800)/12.0))
+}
+
+func flexTopicBrainBonus(topics []TopicSignalDetail) float64 {
+	names := topicNames(topics)
+	bonus := 0.0
+	if containsAnyTopic(names, "Math", "Number Theory", "Combinatorics") {
+		bonus += 10
+	}
+	if containsAnyTopic(names, "Dynamic Programming", "Graphs") {
+		bonus += 8
+	}
+	if containsAnyTopic(names, "Implementation", "Greedy") {
+		bonus += 5
+	}
+	return bonus
+}
+
+func primaryFlexPlatform(result *ProfileAnalysisResponse) PlatformAnalysis {
+	if result.RatingAnalysis.PrimaryPlatform != "" {
+		for _, platform := range result.PlatformBreakdown {
+			if platform.Platform == result.RatingAnalysis.PrimaryPlatform {
+				return platform
+			}
+		}
+	}
+
+	bestIndex := -1
+	for index, platform := range result.PlatformBreakdown {
+		if platform.Status != "active" {
+			continue
+		}
+		if bestIndex < 0 || platform.TotalSolved > result.PlatformBreakdown[bestIndex].TotalSolved {
+			bestIndex = index
+		}
+	}
+	if bestIndex >= 0 {
+		return result.PlatformBreakdown[bestIndex]
+	}
+	if len(result.PlatformBreakdown) > 0 {
+		return result.PlatformBreakdown[0]
+	}
+	return PlatformAnalysis{Platform: result.Mode}
+}
+
+func deterministicFlexTitle(result *ProfileAnalysisResponse, metrics []FlexCardMetric) string {
+	topics := topicNames(result.TopicAnalysis.Strong)
+	switch {
+	case flexMetricScore(metrics, "Consistency") >= 88:
+		return "Consistency God"
+	case containsAnyTopic(topics, "Math", "Number Theory", "Combinatorics") && flexMetricScore(metrics, "Brains") >= 62:
+		return "Math Maestro"
+	case containsAnyTopic(topics, "Graphs"):
+		return "Graph Guardian"
+	case containsAnyTopic(topics, "Dynamic Programming"):
+		return "DP Architect"
+	case flexMetricScore(metrics, "Speed") >= 82:
+		return "Speed Solver"
+	case flexMetricScore(metrics, "Power") >= 78:
+		return "Hard Mode"
+	case result.RatingAnalysis.CurrentRating != nil && *result.RatingAnalysis.CurrentRating >= 1600:
+		return "Contest Ace"
+	default:
+		return "Pattern Builder"
+	}
+}
+
+func deterministicFlexTrait(result *ProfileAnalysisResponse, metrics []FlexCardMetric) string {
+	switch {
+	case flexMetricScore(metrics, "Speed") >= 75 && result.Consistency.Score < 60:
+		return "Burst Finisher"
+	case flexMetricScore(metrics, "Brains") >= 75:
+		return "Pattern Brain"
+	case flexMetricScore(metrics, "Accuracy") >= 75:
+		return "Clean Solver"
+	case flexMetricScore(metrics, "Power") >= 75:
+		return "Heavy Hitter"
+	case result.Consistency.Score >= 75:
+		return "Steady Climber"
+	default:
+		return "Core Builder"
+	}
+}
+
+func deterministicFlexTagline(result *ProfileAnalysisResponse, title string, trait string) string {
+	focus := firstTopic(result.TopicAnalysis.Strong)
+	if focus.Topic != "" {
+		return fmt.Sprintf("%s with %d solved, %s as a visible strength, and %s as the next flex lever.", title, result.Overview.TotalSolved, focus.Topic, strings.ToLower(result.Consistency.Label))
+	}
+	return fmt.Sprintf("%s profile with %d solved, %s rating momentum, and %s training rhythm.", trait, result.Overview.TotalSolved, result.RatingAnalysis.Momentum, strings.ToLower(result.Consistency.Label))
+}
+
+func flexCardHandle(primary PlatformAnalysis, result *ProfileAnalysisResponse) string {
+	if strings.TrimSpace(primary.Handle) != "" {
+		return fmt.Sprintf("%s@%s", strings.TrimSpace(primary.Handle), platformDisplayName(primary.Platform))
+	}
+	for _, platform := range result.PlatformBreakdown {
+		if strings.TrimSpace(platform.Handle) != "" {
+			return fmt.Sprintf("%s@%s", strings.TrimSpace(platform.Handle), platformDisplayName(platform.Platform))
+		}
+	}
+	return "unsynced profile"
+}
+
+func flexCardPhoto(primary PlatformAnalysis, title string, trait string, handle string) (string, string) {
+	if strings.TrimSpace(primary.AvatarURL) != "" {
+		return strings.TrimSpace(primary.AvatarURL), platformDisplayName(primary.Platform) + " avatar"
+	}
+
+	seed := flexCardSeed(title + "-" + trait + "-" + handle)
+	tag := flexPhotoTag(title, trait)
+	return fmt.Sprintf("https://api.dicebear.com/9.x/shapes/svg?seed=%s&backgroundColor=0b1020,111827,1f2937", seed), "generated:" + tag
+}
+
+func flexPhotoTag(title string, trait string) string {
+	search := strings.ToLower(title + " " + trait)
+	switch {
+	case strings.Contains(search, "math"):
+		return "numbers"
+	case strings.Contains(search, "graph"):
+		return "network"
+	case strings.Contains(search, "speed") || strings.Contains(search, "burst"):
+		return "velocity"
+	case strings.Contains(search, "hard") || strings.Contains(search, "heavy"):
+		return "power"
+	default:
+		return "patterns"
+	}
+}
+
+func flexCardSeed(value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+	var builder strings.Builder
+	for _, char := range value {
+		switch {
+		case char >= 'a' && char <= 'z':
+			builder.WriteRune(char)
+		case char >= '0' && char <= '9':
+			builder.WriteRune(char)
+		default:
+			if builder.Len() > 0 && builder.String()[builder.Len()-1] != '-' {
+				builder.WriteByte('-')
+			}
+		}
+	}
+	seed := strings.Trim(builder.String(), "-")
+	if seed == "" {
+		return "cp-flex-card"
+	}
+	return seed
+}
+
+func flexAccentColor(platform string, title string) string {
+	search := strings.ToLower(title)
+	if strings.Contains(search, "math") {
+		return "#2fd9f4"
+	}
+	if strings.Contains(search, "consistency") {
+		return "#64f4ac"
+	}
+	if strings.Contains(search, "hard") {
+		return "#ff6b6b"
+	}
+	switch platform {
+	case "leetcode":
+		return "#f5a623"
+	case "codeforces":
+		return "#adc6ff"
+	case "codechef":
+		return "#ddb7ff"
+	default:
+		return "#2fd9f4"
+	}
+}
+
+func buildFlexBadges(result *ProfileAnalysisResponse) []string {
+	badges := []string{}
+	if result.RatingAnalysis.CurrentRating != nil {
+		badges = append(badges, fmt.Sprintf("%s %d", platformDisplayName(result.RatingAnalysis.PrimaryPlatform), *result.RatingAnalysis.CurrentRating))
+	}
+	if result.Overview.TotalSolved > 0 {
+		badges = append(badges, fmt.Sprintf("%d solved", result.Overview.TotalSolved))
+	}
+	if focus := firstTopic(result.TopicAnalysis.Strong); focus.Topic != "" {
+		badges = append(badges, focus.Topic)
+	}
+	if result.Consistency.ActiveDays30 > 0 {
+		badges = append(badges, fmt.Sprintf("%d active days", result.Consistency.ActiveDays30))
+	}
+	if len(badges) == 0 {
+		badges = append(badges, "sync data needed")
+	}
+	if len(badges) > 4 {
+		return badges[:4]
+	}
+	return badges
+}
+
+func buildFlexSignatureStats(result *ProfileAnalysisResponse, primary PlatformAnalysis) []FlexCardStat {
+	rating := "Unrated"
+	if result.RatingAnalysis.CurrentRating != nil {
+		rating = strconv.Itoa(*result.RatingAnalysis.CurrentRating)
+	}
+	topTopic := "Pending"
+	if focus := firstTopic(result.TopicAnalysis.Strong); focus.Topic != "" {
+		topTopic = focus.Topic
+	}
+	platform := platformDisplayName(primary.Platform)
+	if primary.Platform == "" {
+		platform = "Profile"
+	}
+
+	return []FlexCardStat{
+		{Label: "Rating", Value: rating},
+		{Label: "Solved", Value: strconv.Itoa(result.Overview.TotalSolved)},
+		{Label: "Top Skill", Value: topTopic},
+		{Label: "Main Arena", Value: platform},
+	}
+}
+
+func flexMetricScore(metrics []FlexCardMetric, name string) int {
+	for _, metric := range metrics {
+		if metric.Name == name {
+			return metric.Score
+		}
+	}
+	return 0
+}
+
+func flexMetricLabel(score int) string {
+	switch {
+	case score >= 90:
+		return "elite"
+	case score >= 75:
+		return "strong"
+	case score >= 60:
+		return "solid"
+	case score >= 40:
+		return "building"
+	default:
+		return "raw"
+	}
+}
+
+func flexRankLabel(score int) string {
+	switch {
+	case score >= 90:
+		return "S tier"
+	case score >= 80:
+		return "A tier"
+	case score >= 68:
+		return "B tier"
+	case score >= 52:
+		return "C tier"
+	default:
+		return "Rookie card"
 	}
 }
 
@@ -1462,6 +1857,13 @@ func ratio(numerator int, denominator int) float64 {
 
 func minFloat(left float64, right float64) float64 {
 	if left < right {
+		return left
+	}
+	return right
+}
+
+func maxFloat(left float64, right float64) float64 {
+	if left > right {
 		return left
 	}
 	return right

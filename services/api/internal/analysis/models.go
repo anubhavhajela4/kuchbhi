@@ -74,6 +74,7 @@ type ProfileAnalysisResponse struct {
 	SplitComparison    SplitComparison          `json:"splitComparison"`
 	QuestionQuality    QuestionQualityAnalysis  `json:"questionQuality"`
 	ProfileNarrative   ProfileNarrative         `json:"profileNarrative"`
+	FlexCard           FlexCard                 `json:"flexCard"`
 	SkillScores        []SkillScore             `json:"skillScores"`
 	Recommendations    []AnalysisRecommendation `json:"recommendations"`
 	AIInsights         []AIInsight              `json:"aiInsights"`
@@ -120,6 +121,7 @@ type PlatformAnalysis struct {
 	CurrentRating           *int           `json:"currentRating"`
 	MaxRating               *int           `json:"maxRating"`
 	RatingChange90          int            `json:"ratingChange90"`
+	AvatarURL               string         `json:"avatarUrl"`
 	TopTopics               []TopicScore   `json:"topTopics"`
 	DifficultyMix           map[string]int `json:"difficultyMix"`
 	DataNotes               []string       `json:"dataNotes"`
@@ -307,6 +309,36 @@ type ProfileNarrativeItem struct {
 	Confidence int    `json:"confidence"`
 }
 
+type FlexCard struct {
+	Title           string           `json:"title"`
+	Trait           string           `json:"trait"`
+	Tagline         string           `json:"tagline"`
+	Handle          string           `json:"handle"`
+	PrimaryPlatform string           `json:"primaryPlatform"`
+	PhotoURL        string           `json:"photoUrl"`
+	PhotoSource     string           `json:"photoSource"`
+	PhotoAlt        string           `json:"photoAlt"`
+	AccentColor     string           `json:"accentColor"`
+	OverallScore    int              `json:"overallScore"`
+	RankLabel       string           `json:"rankLabel"`
+	Metrics         []FlexCardMetric `json:"metrics"`
+	Badges          []string         `json:"badges"`
+	SignatureStats  []FlexCardStat   `json:"signatureStats"`
+	Source          string           `json:"source"`
+}
+
+type FlexCardMetric struct {
+	Name   string `json:"name"`
+	Score  int    `json:"score"`
+	Label  string `json:"label"`
+	Detail string `json:"detail"`
+}
+
+type FlexCardStat struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
+
 type AnalysisRecommendation struct {
 	ID         string   `json:"id"`
 	Priority   string   `json:"priority"`
@@ -326,5 +358,6 @@ type AIInsight struct {
 type AICoachResponse struct {
 	Insights         []AIInsight              `json:"insights"`
 	ProfileNarrative ProfileNarrative         `json:"profileNarrative"`
+	FlexCard         FlexCard                 `json:"flexCard"`
 	Recommendations  []AnalysisRecommendation `json:"recommendations"`
 }
