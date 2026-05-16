@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -63,6 +64,8 @@ func NewRouter(deps Dependencies) http.Handler {
 		r.Post("/register", handleRegister(deps))
 		r.Post("/login", handleLogin(deps))
 		r.Post("/verify", handleVerify(deps))
+		r.Post("/forgot-password", handleForgotPassword(deps))
+		r.Post("/reset-password", handleResetPassword(deps))
 		r.Get("/oauth/{provider}", handleOAuthLogin(deps))
 		r.Get("/oauth/{provider}/callback", handleOAuthCallback(deps))
 	})
@@ -207,10 +210,50 @@ func handleVerify(deps Dependencies) http.HandlerFunc {
 	}
 }
 
+func handleForgotPassword(deps Dependencies) http.HandlerFunc {
+	type request struct {
+		Email string `json:"email"`
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req request
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			respondError(w, http.StatusBadRequest, "invalid request body")
+			return
+		}
+		if err := deps.AuthService.ForgotPassword(r.Context(), req.Email); err != nil {
+			respondError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		// Always respond with 200 to prevent email enumeration
+		respondJSON(w, http.StatusOK, map[string]string{"message": "if that email exists, a reset code has been sent"})
+	}
+}
+
+func handleResetPassword(deps Dependencies) http.HandlerFunc {
+	type request struct {
+		Email       string `json:"email"`
+		Code        string `json:"code"`
+		NewPassword string `json:"new_password"`
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		var req request
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			respondError(w, http.StatusBadRequest, "invalid request body")
+			return
+		}
+		if err := deps.AuthService.ResetPassword(r.Context(), req.Email, req.Code, req.NewPassword); err != nil {
+			respondError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		respondJSON(w, http.StatusOK, map[string]string{"message": "password updated successfully"})
+	}
+}
+
 func handleOAuthLogin(deps Dependencies) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		provider := chi.URLParam(r, "provider")
-		url, err := deps.OAuthService.GetAuthURL(provider)
+		redirectURL := r.URL.Query().Get("redirect_url")
+		url, err := deps.OAuthService.GetAuthURL(provider, redirectURL)
 		if err != nil {
 			respondError(w, http.StatusBadRequest, err.Error())
 			return
@@ -229,7 +272,7 @@ func handleOAuthCallback(deps Dependencies) http.HandlerFunc {
 			return
 		}
 
-		token, err := deps.OAuthService.HandleCallback(r.Context(), provider, code, state)
+		token, redirectURL, err := deps.OAuthService.HandleCallback(r.Context(), provider, code, state)
 		if err != nil {
 			deps.Logger.Error("OAuth callback failed", "error", err, "provider", provider)
 			http.Redirect(w, r, fmt.Sprintf("%s/?error=oauth_failed", deps.Config.WebBaseURL), http.StatusTemporaryRedirect)
@@ -245,8 +288,30 @@ func handleOAuthCallback(deps Dependencies) http.HandlerFunc {
 			SameSite: http.SameSiteNoneMode,
 			Secure:   deps.Config.Env != "local",
 		})
-		http.Redirect(w, r, fmt.Sprintf("%s/dashboard", deps.Config.WebBaseURL), http.StatusTemporaryRedirect)
+
+		finalRedirectURL, err := buildOAuthDashboardRedirect(redirectURL, token)
+		if err != nil {
+			deps.Logger.Error("OAuth redirect URL build failed", "error", err, "provider", provider)
+			http.Redirect(w, r, fmt.Sprintf("%s/?error=oauth_failed", deps.Config.WebBaseURL), http.StatusTemporaryRedirect)
+			return
+		}
+		http.Redirect(w, r, finalRedirectURL, http.StatusTemporaryRedirect)
 	}
+}
+
+func buildOAuthDashboardRedirect(baseURL string, token string) (string, error) {
+	parsed, err := url.Parse(baseURL)
+	if err != nil {
+		return "", err
+	}
+	if parsed.Scheme == "" || parsed.Host == "" {
+		return "", fmt.Errorf("invalid redirect base url")
+	}
+
+	parsed.Path = "/dashboard"
+	parsed.RawQuery = ""
+	parsed.Fragment = url.Values{"token": []string{token}}.Encode()
+	return parsed.String(), nil
 }
 
 func splitCSV(value string) []string {

@@ -113,3 +113,76 @@ func (s *Service) VerifyOTP(ctx context.Context, email, code string) (string, er
 
 	return s.provider.GenerateToken(user.ID)
 }
+
+// ForgotPassword sends a password-reset OTP to the given email.
+// Returns a generic success even if the email is not found (prevents enumeration).
+func (s *Service) ForgotPassword(ctx context.Context, email string) error {
+	email = strings.TrimSpace(email)
+	if email == "" {
+		return errors.New("email is required")
+	}
+
+	user, err := s.queries.GetUserByEmail(ctx, email)
+	if err != nil {
+		// Don't reveal whether the email exists
+		return nil
+	}
+
+	otp := s.provider.GenerateOTP()
+	expires := time.Now().Add(15 * time.Minute)
+
+	if err := s.queries.UpdateUserOTP(ctx, generated.UpdateUserOTPParams{
+		Email:        user.Email,
+		OtpCode:      &otp,
+		OtpExpiresAt: &expires,
+	}); err != nil {
+		return fmt.Errorf("failed to set reset OTP: %w", err)
+	}
+
+	if s.emailSender != nil {
+		if err := s.emailSender.SendOTP(email, otp); err != nil {
+			fmt.Printf("[WARN] Failed to send reset email: %v\n", err)
+			fmt.Printf("\n--- [EMAIL FALLBACK] ---\nTo: %s\nReset OTP: %s\n------------------------\n\n", email, otp)
+		}
+	} else {
+		fmt.Printf("\n--- [EMAIL MOCK] ---\nTo: %s\nReset OTP: %s\n--------------------\n\n", email, otp)
+	}
+
+	return nil
+}
+
+// ResetPassword validates the OTP and sets a new password for the user.
+
+func (s *Service) ResetPassword(ctx context.Context, email, code, newPassword string) error {
+	email = strings.TrimSpace(email)
+	if email == "" || code == "" || newPassword == "" {
+		return errors.New("email, code, and new password are required")
+	}
+
+	user, err := s.queries.GetUserByEmail(ctx, email)
+	if err != nil {
+		return errors.New("invalid or expired reset code")
+	}
+
+	if user.OtpCode == nil || *user.OtpCode != code {
+		return errors.New("invalid or expired reset code")
+	}
+
+	if user.OtpExpiresAt != nil && time.Now().After(*user.OtpExpiresAt) {
+		return errors.New("reset code has expired")
+	}
+
+	hash, err := s.provider.HashPassword(newPassword)
+	if err != nil {
+		return fmt.Errorf("failed to hash password: %w", err)
+	}
+
+	if err := s.queries.UpdateUserPasswordByEmail(ctx, generated.UpdateUserPasswordByEmailParams{
+		Email:        email,
+		PasswordHash: hash,
+	}); err != nil {
+		return fmt.Errorf("failed to update password: %w", err)
+	}
+
+	return nil
+}
