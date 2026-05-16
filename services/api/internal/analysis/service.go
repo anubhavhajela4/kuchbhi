@@ -178,7 +178,6 @@ func buildProfileAnalysis(data *profileAnalysisData, now time.Time, mode string)
 	}
 	response.Benchmark = buildBenchmarkAnalysis(data.Platforms, mode)
 	response.Evidence = buildEvidenceAnalysis(response.Benchmark, topicAnalysis, data.RecentProblems)
-	response.FocusPlan = buildFocusPlan(response)
 	response.SplitComparison = buildSplitComparison(data.Platforms)
 	response.WeaknessTrend = buildWeaknessTrend(mode, topicAnalysis, data.Snapshots)
 	response.QuestionQuality = buildQuestionQualityAnalysis(data.RecentProblems, response)
@@ -441,7 +440,6 @@ func buildDifficultyAnalysis(platforms []PlatformAnalysis, ratings map[string]Pl
 }
 
 func buildConsistencyAnalysis(rows []platformAnalysisData) ConsistencyAnalysis {
-	active7 := map[string]struct{}{}
 	active30 := map[string]struct{}{}
 	accepted30 := 0
 	submissions30 := 0
@@ -451,7 +449,6 @@ func buildConsistencyAnalysis(rows []platformAnalysisData) ConsistencyAnalysis {
 		if row.Status != "active" {
 			continue
 		}
-		addActiveDates(active7, row.Window7Days.DailyActivity)
 		addActiveDates(active30, row.Window30Days.DailyActivity)
 		accepted30 += row.Window30Days.AcceptedSubmissions
 		submissions30 += row.Window30Days.Submissions
@@ -472,7 +469,6 @@ func buildConsistencyAnalysis(rows []platformAnalysisData) ConsistencyAnalysis {
 
 	return ConsistencyAnalysis{
 		Score:             score,
-		ActiveDays7:       len(active7),
 		ActiveDays30:      len(active30),
 		Accepted30:        accepted30,
 		CurrentStreakDays: currentStreak,
@@ -618,7 +614,6 @@ func buildAnalysisOverview(platforms []PlatformAnalysis, topics TopicAnalysis, d
 		AcceptanceRate30:   percent(accepted30, submissions30),
 		SolveVelocity30:    ratio(accepted30, consistency.ActiveDays30),
 		SubmissionVelocity: ratio(submissions30, consistency.ActiveDays30),
-		ActiveDays7:        consistency.ActiveDays7,
 		ActiveDays30:       consistency.ActiveDays30,
 		StrongTopicCount:   len(topics.Strong),
 		WeakTopicCount:     len(topics.Weak) + len(topics.Gaps),

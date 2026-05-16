@@ -39,7 +39,6 @@ type platformAnalysisData struct {
 	TopicStats             []analysisTopicStat
 	ContestRanking         analysisContestRanking
 	DifficultyDistribution map[string]int
-	Window7Days            profilesync.ActivityWindow
 	Window30Days           profilesync.ActivityWindow
 	DataNotes              []string
 }
@@ -99,7 +98,6 @@ func (r *Repository) LoadProfileAnalysisData(ctx context.Context, userID string)
 			COALESCE(stats.topic_stats, '[]'::jsonb),
 			COALESCE(stats.contest_ranking, '{}'::jsonb),
 			COALESCE(activity.difficulty_distribution, '{}'::jsonb),
-			COALESCE(activity.window_7_days, '{}'::jsonb),
 			COALESCE(activity.window_30_days, '{}'::jsonb),
 			COALESCE(activity.data_notes, '{}'::text[])
 		FROM connected_profiles profiles
@@ -126,7 +124,6 @@ func (r *Repository) LoadProfileAnalysisData(ctx context.Context, userID string)
 		var topicStatsBytes []byte
 		var contestRankingBytes []byte
 		var difficultyBytes []byte
-		var window7Bytes []byte
 		var window30Bytes []byte
 
 		if err := rows.Scan(
@@ -142,7 +139,6 @@ func (r *Repository) LoadProfileAnalysisData(ctx context.Context, userID string)
 			&topicStatsBytes,
 			&contestRankingBytes,
 			&difficultyBytes,
-			&window7Bytes,
 			&window30Bytes,
 			&item.DataNotes,
 		); err != nil {
@@ -152,7 +148,6 @@ func (r *Repository) LoadProfileAnalysisData(ctx context.Context, userID string)
 		item.TopicStats = decodeAnalysisTopicStats(topicStatsBytes)
 		item.ContestRanking = decodeAnalysisContestRanking(contestRankingBytes)
 		item.DifficultyDistribution = decodeIntMap(difficultyBytes)
-		item.Window7Days = decodeActivityWindow(window7Bytes)
 		item.Window30Days = decodeActivityWindow(window30Bytes)
 		data.Platforms = append(data.Platforms, item)
 	}

@@ -6,7 +6,6 @@ import {
   ArrowLeft,
   BarChart3,
   Brain,
-  CalendarDays,
   CheckCircle2,
   ClipboardList,
   Gauge,
@@ -24,7 +23,6 @@ import type {
   AnalysisRecommendation,
   BenchmarkAnalysis,
   EvidenceAnalysis,
-  FocusPlan,
   PlatformAnalysis,
   ProfileAnalysisResponse,
   QuestionQualityAnalysis,
@@ -98,7 +96,7 @@ export function AnalysisView() {
 
   return (
     <main className="min-h-screen bg-background text-foreground">
-      <section className="border-b border-white/10 bg-black/40 px-5 py-5">
+      <section className="border-b border-white/10 bg-[linear-gradient(135deg,rgba(47,217,244,0.16),rgba(5,5,5,0.96)_38%,rgba(221,183,255,0.12))] px-5 py-5">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4">
           <div>
             <Link
@@ -119,28 +117,21 @@ export function AnalysisView() {
             </p>
             <ModeTabs mode={mode} onChange={setMode} />
           </div>
-          <div className="rounded-xl border border-white/10 bg-white/[0.03] p-4">
-            <p className="font-mono text-[11px] uppercase text-muted-foreground">data confidence</p>
-            <p className="mt-2 text-2xl font-semibold capitalize">{analysis.coverage.dataConfidence}</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {analysis.coverage.includedPlatforms.length} synced platform
-              {analysis.coverage.includedPlatforms.length === 1 ? "" : "s"}
-            </p>
-          </div>
+          <HeroSignalPanel analysis={analysis} />
         </div>
       </section>
 
       <section className="mx-auto grid max-w-7xl gap-6 px-5 py-6">
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          <MetricCard label="Solved" value={analysis.overview.totalSolved} detail={mode === "all" ? "Across synced profiles" : `${analysisModes.find((item) => item.value === mode)?.label} only`} />
-          <MetricCard label="30-day AC" value={analysis.overview.accepted30} detail={`${analysis.overview.acceptanceRate30}% acceptance`} />
-          <MetricCard label="Active days" value={analysis.overview.activeDays30} detail={`${analysis.overview.activeDays7} in last 7 days`} />
-          <MetricCard label="Speed" value={`${analysis.overview.solveVelocity30}/day`} detail={`${analysis.overview.submissionVelocity} submissions/day`} />
+          <MetricCard tone="cyan" label="Solved" value={analysis.overview.totalSolved} detail={mode === "all" ? "Across synced profiles" : `${analysisModes.find((item) => item.value === mode)?.label} only`} />
+          <MetricCard tone="green" label="30-day AC" value={analysis.overview.accepted30} detail={`${analysis.overview.acceptanceRate30}% acceptance`} />
+          <MetricCard tone="violet" label="Active days" value={analysis.overview.activeDays30} detail="Unique active dates in the last 30 days" />
+          <MetricCard tone="amber" label="Speed" value={`${analysis.overview.solveVelocity30}/day`} detail={`${analysis.overview.submissionVelocity} submissions/day`} />
         </div>
 
         <div className="grid gap-6 xl:grid-cols-[1fr_0.95fr]">
           <BenchmarkPanel benchmark={analysis.benchmark} />
-          <FocusPlanPanel plan={analysis.focusPlan} />
+          <OpportunityPanel analysis={analysis} />
         </div>
 
         <div className="grid gap-6 xl:grid-cols-[0.95fr_1.05fr]">
@@ -310,11 +301,99 @@ function ModeTabs({
   );
 }
 
-function MetricCard({ label, value, detail }: { label: string; value: number | string; detail: string }) {
+function HeroSignalPanel({ analysis }: { analysis: ProfileAnalysisResponse }) {
+  const primaryRating = analysis.ratingAnalysis.currentRating ?? "Unrated";
+  const coverage = Math.round(analysis.benchmark.coreCoverage);
+  const confidenceColor =
+    analysis.coverage.dataConfidence === "high"
+      ? "#64f4ac"
+      : analysis.coverage.dataConfidence === "medium"
+        ? "#ffb454"
+        : "#ff6b6b";
+
   return (
-    <div className="glass-panel rounded-xl p-4">
+    <div className="w-full max-w-md overflow-hidden rounded-xl border border-white/10 bg-black/35 shadow-glow">
+      <div className="grid grid-cols-3 border-b border-white/10">
+        <HeroSignal label="coverage" value={`${coverage}%`} color="#2fd9f4" />
+        <HeroSignal label="rating" value={primaryRating} color="#ddb7ff" />
+        <HeroSignal label="band" value={analysis.difficultyAnalysis.recommendedBand} color="#ffb454" />
+      </div>
+      <div className="flex items-center justify-between gap-3 px-4 py-3">
+        <div>
+          <p className="font-mono text-[10px] uppercase text-muted-foreground">data confidence</p>
+          <p className="mt-1 text-sm font-semibold capitalize" style={{ color: confidenceColor }}>
+            {analysis.coverage.dataConfidence}
+          </p>
+        </div>
+        <div className="flex gap-1.5">
+          {analysis.coverage.includedPlatforms.map((platform) => (
+            <span
+              className="h-2.5 w-8 rounded-full"
+              key={platform}
+              style={{ backgroundColor: platformColorFor(platform) }}
+            />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function platformColorFor(platform: string) {
+  return platformColors[platform as keyof typeof platformColors] ?? "#c8d3ff";
+}
+
+function HeroSignal({
+  label,
+  value,
+  color,
+}: {
+  label: string;
+  value: number | string;
+  color: string;
+}) {
+  return (
+    <div className="min-h-24 border-r border-white/10 p-4 last:border-r-0">
+      <p className="font-mono text-[10px] uppercase text-muted-foreground">{label}</p>
+      <p className="mt-3 text-2xl font-semibold leading-none" style={{ color }}>
+        {value}
+      </p>
+    </div>
+  );
+}
+
+function MetricCard({
+  label,
+  value,
+  detail,
+  tone,
+}: {
+  label: string;
+  value: number | string;
+  detail: string;
+  tone: "cyan" | "green" | "violet" | "amber";
+}) {
+  const colors = {
+    cyan: "#2fd9f4",
+    green: "#64f4ac",
+    violet: "#ddb7ff",
+    amber: "#ffb454",
+  };
+  const color = colors[tone];
+
+  return (
+    <div
+      className="relative min-h-32 overflow-hidden rounded-xl border border-white/10 bg-black/30 p-4"
+      style={{ boxShadow: `inset 0 3px 0 ${color}` }}
+    >
+      <div
+        className="absolute right-0 top-0 h-full w-1.5"
+        style={{ backgroundColor: color }}
+      />
       <p className="font-mono text-[11px] uppercase text-muted-foreground">{label}</p>
-      <p className="mt-3 text-3xl font-semibold">{value}</p>
+      <p className="mt-3 text-3xl font-semibold" style={{ color }}>
+        {value}
+      </p>
       <p className="mt-2 text-sm text-muted-foreground">{detail}</p>
     </div>
   );
@@ -418,6 +497,65 @@ function DifficultySegment({
   );
 }
 
+function OpportunityPanel({ analysis }: { analysis: ProfileAnalysisResponse }) {
+  const focus = analysis.topicAnalysis.gaps[0] ?? analysis.topicAnalysis.weak[0] ?? analysis.topicAnalysis.strong[0];
+  const ratingLabel =
+    analysis.ratingAnalysis.currentRating == null
+      ? "Unrated"
+      : `${analysis.ratingAnalysis.currentRating} ${analysis.ratingAnalysis.momentum}`;
+
+  return (
+    <div className="overflow-hidden rounded-xl border border-white/10 bg-[linear-gradient(180deg,rgba(255,180,84,0.12),rgba(5,5,5,0.28))]">
+      <div className="border-b border-white/10 p-5">
+        <SectionHeader icon={Target} eyebrow="priority readout" title={focus?.topic ?? "Sync more evidence"} />
+        <p className="mt-4 text-sm leading-6 text-muted-foreground">
+          {focus?.reason ?? "No dominant topic signal is available yet. Sync platform data before deciding the next training target."}
+        </p>
+      </div>
+
+      <div className="grid gap-0 sm:grid-cols-3">
+        <OpportunityStat label="target band" value={analysis.difficultyAnalysis.recommendedBand} color="#ffb454" />
+        <OpportunityStat label="rating" value={ratingLabel} color="#ddb7ff" />
+        <OpportunityStat label="velocity" value={analysis.velocity.label} color="#64f4ac" />
+      </div>
+
+      <div className="border-t border-white/10 p-5">
+        <p className="font-mono text-[11px] uppercase text-tertiary">top actions</p>
+        <div className="mt-3 grid gap-2">
+          {analysis.recommendations.slice(0, 3).map((recommendation) => (
+            <div
+              className="grid gap-3 rounded-md border border-white/10 bg-black/25 px-3 py-2 sm:grid-cols-[88px_1fr]"
+              key={recommendation.id}
+            >
+              <span className="font-mono text-[10px] uppercase text-primary">{recommendation.priority}</span>
+              <span className="text-sm font-medium">{recommendation.title}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function OpportunityStat({
+  label,
+  value,
+  color,
+}: {
+  label: string;
+  value: number | string;
+  color: string;
+}) {
+  return (
+    <div className="min-h-28 border-b border-white/10 p-4 sm:border-b-0 sm:border-r sm:last:border-r-0">
+      <p className="font-mono text-[10px] uppercase text-muted-foreground">{label}</p>
+      <p className="mt-3 text-lg font-semibold leading-tight" style={{ color }}>
+        {value}
+      </p>
+    </div>
+  );
+}
+
 function TopicPanel({
   title,
   topics,
@@ -507,40 +645,6 @@ function BenchmarkPanel({ benchmark }: { benchmark?: BenchmarkAnalysis | null })
             </p>
           )}
         </div>
-      </div>
-    </div>
-  );
-}
-
-function FocusPlanPanel({ plan }: { plan?: FocusPlan | null }) {
-  const safePlan = plan ?? {
-    focusTopic: "Focus block unavailable",
-    difficultyBand: "pending",
-    rationale: "The API response did not include a 7-day focus plan.",
-    days: [],
-  };
-
-  return (
-    <div className="glass-panel rounded-xl p-5">
-      <SectionHeader icon={CalendarDays} eyebrow="next 7 days" title={safePlan.focusTopic || "Focus block"} />
-      <p className="mt-4 text-sm leading-6 text-muted-foreground">{safePlan.rationale}</p>
-      <div className="mt-5 grid gap-3">
-        {safePlan.days.length ? safePlan.days.map((day) => (
-          <div className="grid gap-3 rounded-lg border border-white/10 bg-black/25 p-3 sm:grid-cols-[72px_1fr]" key={day.day}>
-            <div>
-              <p className="font-mono text-[10px] uppercase text-muted-foreground">day {day.day}</p>
-              <p className="mt-1 text-sm font-semibold">{day.theme}</p>
-            </div>
-            <div>
-              <p className="text-sm leading-5 text-foreground">{day.action}</p>
-              <p className="mt-1 font-mono text-[10px] uppercase text-primary">{day.target}</p>
-            </div>
-          </div>
-        )) : (
-          <p className="rounded-lg border border-white/10 bg-black/25 p-4 text-sm text-muted-foreground">
-            Restart the backend with the latest analysis service to populate the plan.
-          </p>
-        )}
       </div>
     </div>
   );

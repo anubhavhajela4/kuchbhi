@@ -28,16 +28,6 @@ func TestBuildProfileAnalysisUsesSyncedPlatformEvidence(t *testing.T) {
 					{Name: "dp", Solved: 5},
 				},
 				ContestRanking: analysisContestRanking{CurrentRating: &currentRating},
-				Window7Days: profilesync.ActivityWindow{
-					ActiveDays:          3,
-					AcceptedSubmissions: 5,
-					Submissions:         8,
-					CurrentStreakDays:   2,
-					DailyActivity: []profilesync.DailyActivity{
-						{Date: "2026-05-12", Submitted: 2, Accepted: 1},
-						{Date: "2026-05-13", Submitted: 3, Accepted: 2},
-					},
-				},
 				Window30Days: profilesync.ActivityWindow{
 					ActiveDays:          8,
 					AcceptedSubmissions: 18,
@@ -90,9 +80,6 @@ func TestBuildProfileAnalysisUsesSyncedPlatformEvidence(t *testing.T) {
 	}
 	if result.Benchmark.CoreCoverage == 0 || len(result.Benchmark.Topics) == 0 {
 		t.Fatalf("expected benchmark coverage, got %#v", result.Benchmark)
-	}
-	if len(result.FocusPlan.Days) != 7 {
-		t.Fatalf("expected 7 day focus plan, got %#v", result.FocusPlan.Days)
 	}
 	if len(result.Evidence.Items) == 0 {
 		t.Fatal("expected evidence drilldown items")

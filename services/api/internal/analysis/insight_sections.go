@@ -140,43 +140,6 @@ func matchingEvidenceProblems(recent []analysisRecentProblem, topic string, limi
 	return matches
 }
 
-func buildFocusPlan(result *ProfileAnalysisResponse) FocusPlan {
-	focus := firstTopic(result.TopicAnalysis.Gaps, result.TopicAnalysis.Weak)
-	if focus.Topic == "" {
-		focus = firstTopic(result.TopicAnalysis.Strong)
-	}
-	focusTopic := focus.Topic
-	if focusTopic == "" {
-		focusTopic = "core topics"
-	}
-
-	problemStyle := "problems"
-	reviewStyle := "missed pattern"
-	switch result.Mode {
-	case "leetcode":
-		problemStyle = "DSA problems"
-		reviewStyle = "pattern"
-	case "codeforces":
-		problemStyle = "contest problems"
-		reviewStyle = "implementation or idea miss"
-	}
-
-	return FocusPlan{
-		FocusTopic:     focusTopic,
-		DifficultyBand: result.DifficultyAnalysis.RecommendedBand,
-		Rationale:      fmt.Sprintf("The 7-day block keeps practice around %s while forcing repeated exposure to %s.", result.DifficultyAnalysis.RecommendedBand, focusTopic),
-		Days: []FocusPlanDay{
-			{Day: 1, Theme: "Baseline", Action: fmt.Sprintf("Review 3 recent %s submissions and tag the exact miss type.", focusTopic), Target: "One written diagnosis"},
-			{Day: 2, Theme: "Warmup", Action: fmt.Sprintf("Solve 2 easier %s using %s.", problemStyle, focusTopic), Target: "Accuracy before speed"},
-			{Day: 3, Theme: "Target band", Action: fmt.Sprintf("Solve 1 %s in %s with %s as the main idea.", problemStyle, result.DifficultyAnalysis.RecommendedBand, focusTopic), Target: "One clean accepted solve"},
-			{Day: 4, Theme: "Upsolve", Action: fmt.Sprintf("Redo the first failed or slow %s problem without looking at the solution.", focusTopic), Target: fmt.Sprintf("Explain the %s", reviewStyle)},
-			{Day: 5, Theme: "Timed set", Action: fmt.Sprintf("Run a 45-minute set with 1 warmup and 1 %s target problem.", focusTopic), Target: "Track time to first correct idea"},
-			{Day: 6, Theme: "Stretch", Action: fmt.Sprintf("Try 1 problem slightly above %s, then read and summarize the editorial.", result.DifficultyAnalysis.RecommendedBand), Target: "One reusable trick"},
-			{Day: 7, Theme: "Audit", Action: "Compare solved count, failed attempts, and notes from the week.", Target: "Keep, drop, or repeat this focus"},
-		},
-	}
-}
-
 func buildSplitComparison(rows []platformAnalysisData) SplitComparison {
 	leetcodeRows := filterRowsByPlatform(rows, "leetcode")
 	codeforcesRows := filterRowsByPlatform(rows, "codeforces")

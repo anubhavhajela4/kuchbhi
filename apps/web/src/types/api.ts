@@ -139,7 +139,6 @@ export type ProfileAnalysisResponse = {
   growth: GrowthAnalysis;
   benchmark: BenchmarkAnalysis;
   evidence: EvidenceAnalysis;
-  focusPlan: FocusPlan;
   splitComparison: SplitComparison;
   weaknessTrend: WeaknessTrend;
   questionQuality: QuestionQualityAnalysis;
@@ -162,7 +161,6 @@ export type AnalysisOverview = {
   acceptanceRate30: number;
   solveVelocity30: number;
   submissionVelocity: number;
-  activeDays7: number;
   activeDays30: number;
   strongTopicCount: number;
   weakTopicCount: number;
@@ -254,7 +252,6 @@ export type DifficultyAnalysis = {
 
 export type ConsistencyAnalysis = {
   score: number;
-  activeDays7: number;
   activeDays30: number;
   accepted30: number;
   currentStreakDays: number;
@@ -322,20 +319,6 @@ export type EvidenceProblem = {
   submittedAt: string;
   url: string;
   tags: string[];
-};
-
-export type FocusPlan = {
-  focusTopic: string;
-  difficultyBand: string;
-  rationale: string;
-  days: FocusPlanDay[];
-};
-
-export type FocusPlanDay = {
-  day: number;
-  theme: string;
-  action: string;
-  target: string;
 };
 
 export type SplitComparison = {

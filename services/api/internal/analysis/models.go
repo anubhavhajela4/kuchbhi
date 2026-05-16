@@ -71,7 +71,6 @@ type ProfileAnalysisResponse struct {
 	Growth             GrowthAnalysis           `json:"growth"`
 	Benchmark          BenchmarkAnalysis        `json:"benchmark"`
 	Evidence           EvidenceAnalysis         `json:"evidence"`
-	FocusPlan          FocusPlan                `json:"focusPlan"`
 	SplitComparison    SplitComparison          `json:"splitComparison"`
 	WeaknessTrend      WeaknessTrend            `json:"weaknessTrend"`
 	QuestionQuality    QuestionQualityAnalysis  `json:"questionQuality"`
@@ -94,7 +93,6 @@ type AnalysisOverview struct {
 	AcceptanceRate30   float64 `json:"acceptanceRate30"`
 	SolveVelocity30    float64 `json:"solveVelocity30"`
 	SubmissionVelocity float64 `json:"submissionVelocity"`
-	ActiveDays7        int     `json:"activeDays7"`
 	ActiveDays30       int     `json:"activeDays30"`
 	StrongTopicCount   int     `json:"strongTopicCount"`
 	WeakTopicCount     int     `json:"weakTopicCount"`
@@ -186,7 +184,6 @@ type SkillScore struct {
 
 type ConsistencyAnalysis struct {
 	Score             int    `json:"score"`
-	ActiveDays7       int    `json:"activeDays7"`
 	ActiveDays30      int    `json:"activeDays30"`
 	Accepted30        int    `json:"accepted30"`
 	CurrentStreakDays int    `json:"currentStreakDays"`
@@ -254,20 +251,6 @@ type EvidenceProblem struct {
 	SubmittedAt string   `json:"submittedAt"`
 	URL         string   `json:"url"`
 	Tags        []string `json:"tags"`
-}
-
-type FocusPlan struct {
-	FocusTopic     string         `json:"focusTopic"`
-	DifficultyBand string         `json:"difficultyBand"`
-	Rationale      string         `json:"rationale"`
-	Days           []FocusPlanDay `json:"days"`
-}
-
-type FocusPlanDay struct {
-	Day    int    `json:"day"`
-	Theme  string `json:"theme"`
-	Action string `json:"action"`
-	Target string `json:"target"`
 }
 
 type SplitComparison struct {

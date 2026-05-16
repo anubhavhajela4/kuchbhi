@@ -169,7 +169,6 @@ type aiPromptPayload struct {
 	Velocity           VelocityAnalysis         `json:"velocity"`
 	Growth             GrowthAnalysis           `json:"growth"`
 	Benchmark          BenchmarkAnalysis        `json:"benchmark"`
-	FocusPlan          FocusPlan                `json:"focusPlan"`
 	QuestionQuality    QuestionQualityAnalysis  `json:"questionQuality"`
 	SkillScores        []SkillScore             `json:"skillScores"`
 	PlatformBreakdown  []aiPlatformPromptSignal `json:"platformBreakdown"`
@@ -231,7 +230,6 @@ func buildAIPromptPayload(result *ProfileAnalysisResponse) aiPromptPayload {
 		Velocity:           result.Velocity,
 		Growth:             result.Growth,
 		Benchmark:          trimBenchmarkForAI(result.Benchmark),
-		FocusPlan:          result.FocusPlan,
 		QuestionQuality:    trimQuestionQualityForAI(result.QuestionQuality),
 		SkillScores:        result.SkillScores,
 		PlatformBreakdown:  platforms,
