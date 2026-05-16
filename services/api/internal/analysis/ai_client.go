@@ -65,6 +65,7 @@ func (provider *OpenRouterCoachProvider) GenerateCoach(ctx context.Context, resu
 					"Let the evidence decide the user's strengths, weaknesses, behavior, title, and recommendations.",
 					"Return valid JSON only, with no markdown fences.",
 					"Every JSON object key must be double-quoted.",
+					"Every JSON string value must be single-line; escape any newline as \\n.",
 				}, " "),
 			},
 			{
@@ -104,6 +105,7 @@ Constraints:
 - Every evidence field must include at least one number from the payload.
 - Keep profileNarrative detail fields under 140 characters.
 - If evidence is thin, say the signal is thin instead of inventing a behavior.
+- Do not put literal newline characters inside JSON string values.
 
 Payload:
 %s`, string(payload)),
@@ -297,10 +299,60 @@ func decodeCoachJSON(content string) (AICoachResponse, error) {
 
 	var coach AICoachResponse
 	if err := json.Unmarshal([]byte(content), &coach); err != nil {
+		repaired := escapeJSONControlCharsInStrings(content)
+		if repairErr := json.Unmarshal([]byte(repaired), &coach); repairErr == nil {
+			return coach, nil
+		}
 		return AICoachResponse{}, fmt.Errorf("decode ai coach json: %w", err)
 	}
 
 	return coach, nil
+}
+
+func escapeJSONControlCharsInStrings(content string) string {
+	var builder strings.Builder
+	builder.Grow(len(content))
+
+	inString := false
+	escaped := false
+	for _, char := range content {
+		if !inString {
+			builder.WriteRune(char)
+			if char == '"' {
+				inString = true
+			}
+			continue
+		}
+
+		if escaped {
+			builder.WriteRune(char)
+			escaped = false
+			continue
+		}
+
+		switch char {
+		case '\\':
+			builder.WriteRune(char)
+			escaped = true
+		case '"':
+			builder.WriteRune(char)
+			inString = false
+		case '\n':
+			builder.WriteString(`\n`)
+		case '\r':
+			builder.WriteString(`\r`)
+		case '\t':
+			builder.WriteString(`\t`)
+		default:
+			if char < 0x20 {
+				builder.WriteString(fmt.Sprintf(`\u%04x`, char))
+			} else {
+				builder.WriteRune(char)
+			}
+		}
+	}
+
+	return builder.String()
 }
 
 func sanitizeCoachResponse(coach AICoachResponse) AICoachResponse {

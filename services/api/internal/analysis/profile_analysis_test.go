@@ -312,6 +312,33 @@ func TestApplyAICoachPrependsAIOutputWithoutDroppingDeterministicSignals(t *test
 	}
 }
 
+func TestDecodeCoachJSONRepairsLiteralNewlinesInsideStrings(t *testing.T) {
+	coach, err := decodeCoachJSON(`{
+		"insights": [
+			{
+				"title": "Rhythm",
+				"insight": "Line one
+line two",
+				"evidence": "10 active days",
+				"confidence": 80
+			}
+		],
+		"profileNarrative": {
+			"strengths": [],
+			"weaknesses": [],
+			"behaviorPatterns": []
+		},
+		"flexCard": {},
+		"recommendations": []
+	}`)
+	if err != nil {
+		t.Fatalf("expected decoder to repair literal newline in string, got %v", err)
+	}
+	if len(coach.Insights) != 1 || coach.Insights[0].Insight != "Line one\nline two" {
+		t.Fatalf("unexpected decoded coach response: %#v", coach)
+	}
+}
+
 func TestApplyAICoachDoesNotOverwritePersistedFlexCard(t *testing.T) {
 	result := &ProfileAnalysisResponse{
 		FlexCard: FlexCard{
