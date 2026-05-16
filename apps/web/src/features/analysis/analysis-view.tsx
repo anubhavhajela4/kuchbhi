@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   ClipboardList,
   Gauge,
-  GitCompare,
   LineChart,
   SearchCheck,
   ShieldCheck,
@@ -20,19 +19,28 @@ import { KineticLoader } from "@/components/kinetic-loader";
 import { platformColors, platformLabels } from "@/features/dashboard/constants";
 import { apiGet } from "@/lib/api";
 import type {
+  AIInsight,
   AnalysisRecommendation,
   BenchmarkAnalysis,
   EvidenceAnalysis,
   PlatformAnalysis,
+  ProfileNarrative,
+  ProfileNarrativeItem,
   ProfileAnalysisResponse,
   QuestionQualityAnalysis,
   SkillScore,
-  SplitComparison,
+  TopicBenchmark,
+  TopicEvidence,
   TopicSignalDetail,
-  WeaknessTrend,
 } from "@/types/api";
 
 type AnalysisMode = "all" | "leetcode" | "codeforces";
+type TopicTone = "strong" | "weak" | "gap";
+type SelectedTopicSignal = {
+  topic: TopicSignalDetail;
+  tone: TopicTone;
+  groupTitle: string;
+};
 
 const analysisModes: Array<{ value: AnalysisMode; label: string; detail: string }> = [
   { value: "all", label: "Aggregate", detail: "All synced platforms" },
@@ -43,6 +51,7 @@ const analysisModes: Array<{ value: AnalysisMode; label: string; detail: string 
 export function AnalysisView() {
   const [mode, setMode] = useState<AnalysisMode>("all");
   const [analysis, setAnalysis] = useState<ProfileAnalysisResponse | null>(null);
+  const [selectedTopic, setSelectedTopic] = useState<SelectedTopicSignal | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -54,6 +63,7 @@ export function AnalysisView() {
         const path = mode === "all" ? "/analysis/profile" : `/analysis/profile?platform=${mode}`;
         const response = await apiGet<ProfileAnalysisResponse>(path);
         setAnalysis(response);
+        setSelectedTopic(null);
       } catch (err) {
         const message = err instanceof Error ? err.message : "Failed to load analysis";
         setError(message);
@@ -129,12 +139,18 @@ export function AnalysisView() {
           <MetricCard tone="amber" label="Speed" value={`${analysis.overview.solveVelocity30}/day`} detail={`${analysis.overview.submissionVelocity} submissions/day`} />
         </div>
 
-        <div className="grid gap-6 xl:grid-cols-[1fr_0.95fr]">
+        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start">
           <BenchmarkPanel benchmark={analysis.benchmark} />
-          <OpportunityPanel analysis={analysis} />
+          <div className="grid gap-4">
+            <OpportunityPanel analysis={analysis} />
+            <DifficultyMixPanel
+              analysis={analysis.difficultyAnalysis}
+              total={totalDifficulty}
+            />
+          </div>
         </div>
 
-        <div className="grid gap-6 xl:grid-cols-[0.95fr_1.05fr]">
+        <div className="grid gap-6 xl:grid-cols-[0.8fr_1.2fr]">
           <div className="glass-panel rounded-xl p-5">
             <SectionHeader
               icon={Gauge}
@@ -142,7 +158,10 @@ export function AnalysisView() {
               title={analysis.consistency.label}
             />
             <div className="mt-6 grid gap-5 md:grid-cols-[180px_1fr]">
-              <ScoreRing score={analysis.consistency.score} />
+              <div>
+                <ScoreRing score={analysis.consistency.score} />
+                <ReadinessExplanation consistency={analysis.consistency} />
+              </div>
               <div className="space-y-4">
                 <p className="text-sm leading-6 text-muted-foreground">
                   {analysis.consistency.reason}
@@ -156,97 +175,48 @@ export function AnalysisView() {
             </div>
           </div>
 
-          <div className="glass-panel rounded-xl p-5">
-            <SectionHeader icon={BarChart3} eyebrow="difficulty mix" title="Practice distribution" />
-            <div className="mt-6 space-y-4">
-              <DifficultySegment
-                label="Easy"
-                value={analysis.difficultyAnalysis.easySolved}
-                total={totalDifficulty}
-                color="#2fd9f4"
-              />
-              <DifficultySegment
-                label="Medium"
-                value={analysis.difficultyAnalysis.mediumSolved}
-                total={totalDifficulty}
-                color="#adc6ff"
-              />
-              <DifficultySegment
-                label="Hard"
-                value={analysis.difficultyAnalysis.hardSolved}
-                total={totalDifficulty}
-                color="#ddb7ff"
-              />
-            </div>
-            <p className="mt-5 text-sm leading-6 text-muted-foreground">
-              {analysis.difficultyAnalysis.reason}
-            </p>
-          </div>
-        </div>
-
-        <div className="grid gap-6 xl:grid-cols-[0.85fr_1.15fr]">
-          <div className="glass-panel rounded-xl p-5">
-            <SectionHeader icon={LineChart} eyebrow="growth and speed" title={analysis.growth.label} />
-            <div className="mt-5 grid gap-3 sm:grid-cols-2">
-              <SmallStat label="Growth score" value={analysis.growth.score} />
-              <SmallStat label="Rating 90d" value={analysis.growth.ratingChange90} />
-              <SmallStat label="Velocity" value={analysis.velocity.score} />
-              <SmallStat label="Active rate" value={Math.round(analysis.velocity.activeDayRate30)} />
-            </div>
-            <p className="mt-4 text-sm leading-6 text-muted-foreground">{analysis.growth.reason}</p>
-            <p className="mt-2 text-sm leading-6 text-muted-foreground">{analysis.velocity.reason}</p>
-          </div>
-
-          <div className="glass-panel rounded-xl p-5">
-            <SectionHeader icon={Gauge} eyebrow="skill scores" title="Deterministic scoring" />
-            <SkillScoreGrid scores={analysis.skillScores} />
-          </div>
+          <PerformanceMatrixPanel analysis={analysis} />
         </div>
 
         <div className="grid gap-6 xl:grid-cols-3">
-          <TopicPanel title="Strengths" topics={analysis.topicAnalysis.strong} tone="strong" />
-          <TopicPanel title="Weak signals" topics={analysis.topicAnalysis.weak} tone="weak" />
-          <TopicPanel title="Core gaps" topics={analysis.topicAnalysis.gaps} tone="gap" />
+          <TopicPanel
+            selectedTopic={selectedTopic?.topic.topic}
+            title="Strengths"
+            topics={analysis.topicAnalysis.strong}
+            tone="strong"
+            onSelect={(topic) => setSelectedTopic({ topic, tone: "strong", groupTitle: "Strengths" })}
+          />
+          <TopicPanel
+            selectedTopic={selectedTopic?.topic.topic}
+            title="Weak signals"
+            topics={analysis.topicAnalysis.weak}
+            tone="weak"
+            onSelect={(topic) => setSelectedTopic({ topic, tone: "weak", groupTitle: "Weak signals" })}
+          />
+          <TopicPanel
+            selectedTopic={selectedTopic?.topic.topic}
+            title="Core gaps"
+            topics={analysis.topicAnalysis.gaps}
+            tone="gap"
+            onSelect={(topic) => setSelectedTopic({ topic, tone: "gap", groupTitle: "Core gaps" })}
+          />
         </div>
 
-        <div className="grid gap-6 xl:grid-cols-[1fr_0.9fr]">
-          <EvidencePanel evidence={analysis.evidence} />
+        {selectedTopic ? (
+          <TopicEvidencePanel
+            benchmark={analysis.benchmark}
+            evidence={analysis.evidence}
+            insights={analysis.aiInsights}
+            signal={selectedTopic}
+          />
+        ) : null}
+
+        <div className="grid gap-6 xl:grid-cols-[0.95fr_1.05fr]">
           <QuestionQualityPanel quality={analysis.questionQuality} />
+          <ProfileNarrativePanel narrative={analysis.profileNarrative} />
         </div>
 
-        <div className="grid gap-6 xl:grid-cols-[0.9fr_1fr]">
-          <SplitComparisonPanel comparison={analysis.splitComparison} />
-          <WeaknessTrendPanel trend={analysis.weaknessTrend} />
-        </div>
-
-        <div className="grid gap-6 xl:grid-cols-[1fr_0.9fr]">
-          <div className="glass-panel rounded-xl p-5">
-            <SectionHeader icon={Target} eyebrow="recommendations" title="Next actions" />
-            <div className="mt-5 grid gap-3">
-              {analysis.recommendations.map((recommendation) => (
-                <RecommendationCard key={recommendation.id} recommendation={recommendation} />
-              ))}
-            </div>
-          </div>
-
-          <div className="glass-panel rounded-xl p-5">
-            <SectionHeader icon={Brain} eyebrow="ai insight layer" title="Coach readout" />
-            <div className="mt-5 space-y-3">
-              {analysis.aiInsights.map((insight) => (
-                <div className="rounded-lg border border-white/10 bg-black/25 p-4" key={insight.title}>
-                  <div className="flex items-center justify-between gap-3">
-                    <h3 className="text-sm font-semibold">{insight.title}</h3>
-                    <span className="font-mono text-[11px] text-primary">{insight.confidence}%</span>
-                  </div>
-                  <p className="mt-2 text-sm leading-6 text-muted-foreground">{insight.insight}</p>
-                  <p className="mt-3 border-l border-primary/40 pl-3 text-xs leading-5 text-muted-foreground">
-                    {insight.evidence}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
+        <CoachPanel insights={analysis.aiInsights} recommendations={analysis.recommendations} />
 
         <div className="glass-panel rounded-xl p-5">
           <SectionHeader icon={LineChart} eyebrow="platform breakdown" title="Synced evidence" />
@@ -399,31 +369,6 @@ function MetricCard({
   );
 }
 
-function SkillScoreGrid({ scores }: { scores: SkillScore[] }) {
-  return (
-    <div className="mt-5 grid gap-3 sm:grid-cols-2">
-      {scores.map((score) => (
-        <div className="rounded-lg border border-white/10 bg-black/25 p-4" key={score.name}>
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <p className="text-sm font-semibold">{score.name}</p>
-              <p className="mt-1 text-xs leading-5 text-muted-foreground">{score.detail}</p>
-            </div>
-            <span className="font-mono text-xl font-semibold text-primary">{score.score}</span>
-          </div>
-          <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/10">
-            <div
-              className="h-full rounded-full bg-primary"
-              style={{ width: `${Math.max(4, score.score)}%` }}
-            />
-          </div>
-          <p className="mt-2 font-mono text-[11px] uppercase text-muted-foreground">{score.value}</p>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 function SectionHeader({
   icon: Icon,
   eyebrow,
@@ -462,6 +407,23 @@ function ScoreRing({ score }: { score: number }) {
   );
 }
 
+function ReadinessExplanation({ consistency }: { consistency: ProfileAnalysisResponse["consistency"] }) {
+  const message =
+    consistency.score >= 80
+      ? "You are showing enough rhythm to treat contests as performance checks instead of only practice."
+      : consistency.score >= 60
+        ? "Your rhythm is usable, but contest readiness still depends on keeping active days spread across the week."
+        : consistency.score >= 40
+          ? "The main blocker is practice spacing. Add more separate active days before increasing difficulty."
+          : "This score is mostly a rhythm warning: recent solves exist, but active days are too sparse for reliable contest form.";
+
+  return (
+    <p className="mx-auto mt-4 max-w-48 rounded-lg border border-white/10 bg-black/20 p-3 text-center text-xs leading-5 text-muted-foreground">
+      {message}
+    </p>
+  );
+}
+
 function SmallStat({ label, value }: { label: string; value: number }) {
   return (
     <div className="rounded-lg border border-white/10 bg-black/25 p-3">
@@ -471,112 +433,240 @@ function SmallStat({ label, value }: { label: string; value: number }) {
   );
 }
 
-function DifficultySegment({
-  label,
-  value,
+function DifficultyMixPanel({
+  analysis,
   total,
-  color,
 }: {
-  label: string;
-  value: number;
+  analysis: ProfileAnalysisResponse["difficultyAnalysis"];
   total: number;
-  color: string;
 }) {
-  const width = total > 0 ? Math.max(5, Math.round((value / total) * 100)) : 0;
+  const items = [
+    { label: "Easy", value: analysis.easySolved, color: "#2fd9f4" },
+    { label: "Medium", value: analysis.mediumSolved, color: "#adc6ff" },
+    { label: "Hard", value: analysis.hardSolved, color: "#ff6b6b" },
+    { label: "Unknown", value: analysis.unknownSolved, color: "#6b7280" },
+  ].filter((item) => item.value > 0 || item.label !== "Unknown");
+  const stretchShare = Math.round(((analysis.mediumSolved + analysis.hardSolved) / Math.max(1, total)) * 100);
 
   return (
-    <div>
-      <div className="flex items-center justify-between text-sm">
-        <span>{label}</span>
-        <span className="font-mono text-muted-foreground">{value}</span>
+    <div className="rounded-xl border border-white/10 bg-black/25 p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="font-mono text-[10px] uppercase text-tertiary">difficulty mix</p>
+          <h3 className="mt-1 text-lg font-semibold">Training load</h3>
+        </div>
+        <span className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-1 font-mono text-[10px] uppercase text-muted-foreground">
+          {stretchShare}% stretch
+        </span>
       </div>
-      <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/10">
-        <div className="h-full rounded-full" style={{ width: `${width}%`, backgroundColor: color }} />
+
+      <div className="mt-4 flex h-3 overflow-hidden rounded-full bg-white/10">
+        {items.map((item) => (
+          <div
+            key={item.label}
+            style={{
+              width: `${difficultyPercent(item.value, total)}%`,
+              backgroundColor: item.color,
+            }}
+          />
+        ))}
       </div>
+
+      <div className="mt-4 grid grid-cols-3 gap-2">
+        {items.slice(0, 3).map((item) => (
+          <div className="rounded-lg border border-white/10 bg-black/20 p-2" key={item.label}>
+            <p className="font-mono text-[10px] uppercase text-muted-foreground">{item.label}</p>
+            <p className="mt-1 text-lg font-semibold" style={{ color: item.color }}>
+              {item.value}
+            </p>
+          </div>
+        ))}
+      </div>
+
+      <p className="mt-4 text-xs leading-5 text-muted-foreground">{analysis.reason}</p>
     </div>
   );
 }
 
-function OpportunityPanel({ analysis }: { analysis: ProfileAnalysisResponse }) {
-  const focus = analysis.topicAnalysis.gaps[0] ?? analysis.topicAnalysis.weak[0] ?? analysis.topicAnalysis.strong[0];
-  const ratingLabel =
-    analysis.ratingAnalysis.currentRating == null
-      ? "Unrated"
-      : `${analysis.ratingAnalysis.currentRating} ${analysis.ratingAnalysis.momentum}`;
+function difficultyPercent(value: number, total: number) {
+  if (total <= 0 || value <= 0) {
+    return 0;
+  }
+  return Math.max(4, Math.round((value / total) * 100));
+}
+
+function PerformanceMatrixPanel({ analysis }: { analysis: ProfileAnalysisResponse }) {
+  const ratingChange = analysis.growth.ratingChange90 > 0
+    ? `+${analysis.growth.ratingChange90}`
+    : String(analysis.growth.ratingChange90);
+  const consistency = clampScore(analysis.consistency.score);
+  const growth = clampScore(analysis.growth.score);
 
   return (
-    <div className="overflow-hidden rounded-xl border border-white/10 bg-[linear-gradient(180deg,rgba(255,180,84,0.12),rgba(5,5,5,0.28))]">
-      <div className="border-b border-white/10 p-5">
-        <SectionHeader icon={Target} eyebrow="priority readout" title={focus?.topic ?? "Sync more evidence"} />
-        <p className="mt-4 text-sm leading-6 text-muted-foreground">
-          {focus?.reason ?? "No dominant topic signal is available yet. Sync platform data before deciding the next training target."}
-        </p>
-      </div>
-
-      <div className="grid gap-0 sm:grid-cols-3">
-        <OpportunityStat label="target band" value={analysis.difficultyAnalysis.recommendedBand} color="#ffb454" />
-        <OpportunityStat label="rating" value={ratingLabel} color="#ddb7ff" />
-        <OpportunityStat label="velocity" value={analysis.velocity.label} color="#64f4ac" />
-      </div>
-
-      <div className="border-t border-white/10 p-5">
-        <p className="font-mono text-[11px] uppercase text-tertiary">top actions</p>
-        <div className="mt-3 grid gap-2">
-          {analysis.recommendations.slice(0, 3).map((recommendation) => (
+    <div className="glass-panel rounded-xl p-5">
+      <SectionHeader icon={LineChart} eyebrow="momentum matrix" title={analysis.growth.label} />
+      <div className="mt-5 grid gap-5 lg:grid-cols-[260px_1fr]">
+        <div>
+          <div className="relative aspect-square rounded-xl border border-white/10 bg-black/25 p-3">
+            <div className="absolute inset-x-3 top-1/2 border-t border-white/10" />
+            <div className="absolute inset-y-3 left-1/2 border-l border-white/10" />
+            <QuadrantLabel className="left-4 top-4" label="steady climb" />
+            <QuadrantLabel className="right-4 top-4 text-right" label="spiky growth" />
+            <QuadrantLabel className="bottom-4 left-4" label="base build" />
+            <QuadrantLabel className="bottom-4 right-4 text-right" label="needs rhythm" />
             <div
-              className="grid gap-3 rounded-md border border-white/10 bg-black/25 px-3 py-2 sm:grid-cols-[88px_1fr]"
-              key={recommendation.id}
-            >
-              <span className="font-mono text-[10px] uppercase text-primary">{recommendation.priority}</span>
-              <span className="text-sm font-medium">{recommendation.title}</span>
-            </div>
-          ))}
+              className="absolute h-4 w-4 rounded-full border-2 border-background bg-primary shadow-glow"
+              style={{
+                left: `${consistency}%`,
+                bottom: `${growth}%`,
+                transform: "translate(-50%, 50%)",
+              }}
+            />
+          </div>
+          <div className="mt-3 flex items-center justify-between font-mono text-[10px] uppercase text-muted-foreground">
+            <span>low rhythm</span>
+            <span>high rhythm</span>
+          </div>
+        </div>
+
+        <div className="grid gap-4">
+          <div className="grid gap-2 sm:grid-cols-3">
+            <CompactSignal label="90d rating" value={ratingChange} />
+            <CompactSignal label="growth" value={`${analysis.growth.score}/100`} />
+            <CompactSignal label="active rate" value={`${Math.round(analysis.velocity.activeDayRate30)}%`} />
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {analysis.skillScores.map((score) => (
+              <SkillScoreBar key={score.name} score={score} />
+            ))}
+          </div>
+          <p className="rounded-lg border border-white/10 bg-black/20 p-3 text-xs leading-5 text-muted-foreground">
+            {analysis.growth.reason} {analysis.velocity.reason}
+          </p>
         </div>
       </div>
     </div>
   );
 }
 
-function OpportunityStat({
-  label,
-  value,
-  color,
-}: {
-  label: string;
-  value: number | string;
-  color: string;
-}) {
+function QuadrantLabel({ className, label }: { className: string; label: string }) {
   return (
-    <div className="min-h-28 border-b border-white/10 p-4 sm:border-b-0 sm:border-r sm:last:border-r-0">
+    <span className={`absolute max-w-24 font-mono text-[9px] uppercase text-muted-foreground ${className}`}>
+      {label}
+    </span>
+  );
+}
+
+function CompactSignal({ label, value }: { label: string; value: number | string }) {
+  return (
+    <div className="rounded-lg border border-white/10 bg-black/25 px-3 py-2">
       <p className="font-mono text-[10px] uppercase text-muted-foreground">{label}</p>
-      <p className="mt-3 text-lg font-semibold leading-tight" style={{ color }}>
-        {value}
+      <p className="mt-1 text-lg font-semibold text-primary">{value}</p>
+    </div>
+  );
+}
+
+function SkillScoreBar({ score }: { score: SkillScore }) {
+  return (
+    <div className="rounded-lg border border-white/10 bg-black/20 p-3">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm font-semibold">{score.name}</p>
+        <span className="font-mono text-sm text-primary">{score.score}</span>
+      </div>
+      <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/10">
+        <div
+          className="h-full rounded-full bg-primary"
+          style={{ width: `${Math.max(4, clampScore(score.score))}%` }}
+        />
+      </div>
+      <p className="mt-2 text-xs leading-5 text-muted-foreground">{score.value}</p>
+    </div>
+  );
+}
+
+function clampScore(value: number) {
+  return Math.min(100, Math.max(0, value));
+}
+
+function OpportunityPanel({ analysis }: { analysis: ProfileAnalysisResponse }) {
+  const focus = analysis.topicAnalysis.gaps[0] ?? analysis.topicAnalysis.weak[0] ?? analysis.topicAnalysis.strong[0];
+  const topRecommendation = analysis.recommendations[0];
+
+  return (
+    <div className="self-start rounded-xl border border-amber-300/20 bg-[linear-gradient(135deg,rgba(255,180,84,0.12),rgba(5,5,5,0.34))] p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 items-start gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md border border-amber-300/20 bg-amber-300/10 text-amber-100">
+            <Target className="h-4 w-4" aria-hidden="true" />
+          </div>
+          <div className="min-w-0">
+            <p className="font-mono text-[10px] uppercase text-amber-100">priority readout</p>
+            <h2 className="mt-1 text-xl font-semibold">{focus?.topic ?? "Sync more evidence"}</h2>
+          </div>
+        </div>
+        <span className="rounded-md border border-amber-300/20 bg-amber-300/10 px-3 py-2 font-mono text-[10px] uppercase text-amber-100">
+          target {analysis.difficultyAnalysis.recommendedBand}
+        </span>
+      </div>
+
+      <p className="mt-4 text-sm leading-6 text-muted-foreground">
+        {focus?.reason ?? "No dominant topic signal is available yet. Sync platform data before deciding the next training target."}
       </p>
+      <div className="mt-4 rounded-lg border border-white/10 bg-black/20 p-3">
+        <p className="font-mono text-[10px] uppercase text-tertiary">primary move</p>
+        <p className="mt-1 text-sm font-semibold">
+          {topRecommendation?.title ?? "Sync more submissions before acting"}
+        </p>
+      </div>
     </div>
   );
 }
 
 function TopicPanel({
+  selectedTopic,
   title,
   topics,
   tone,
+  onSelect,
 }: {
+  selectedTopic?: string;
   title: string;
   topics: TopicSignalDetail[];
-  tone: "strong" | "weak" | "gap";
+  tone: TopicTone;
+  onSelect: (topic: TopicSignalDetail) => void;
 }) {
   const color = tone === "strong" ? "#2fd9f4" : tone === "weak" ? "#ddb7ff" : "#f5a623";
+  const toneLabel = tone === "strong" ? "reliable" : tone === "weak" ? "watch" : "gap";
 
   return (
     <div className="glass-panel rounded-xl p-5">
-      <p className="font-mono text-[11px] uppercase text-tertiary">{title}</p>
-      <div className="mt-5 space-y-4">
+      <div className="flex items-center justify-between gap-3">
+        <p className="font-mono text-[11px] uppercase text-tertiary">{title}</p>
+        <span className="rounded-full border border-white/10 px-2 py-1 font-mono text-[10px] uppercase text-muted-foreground">
+          click for evidence
+        </span>
+      </div>
+      <div className="mt-4 space-y-2">
         {topics.length ? (
           topics.map((topic) => (
-            <div key={topic.topic}>
+            <button
+              className={`w-full rounded-lg border p-3 text-left transition ${
+                selectedTopic === topic.topic
+                  ? "border-primary/50 bg-primary/10"
+                  : "border-white/10 bg-black/20 hover:border-primary/30 hover:bg-white/[0.04]"
+              }`}
+              key={topic.topic}
+              onClick={() => onSelect(topic)}
+              type="button"
+            >
               <div className="flex items-center justify-between gap-3">
-                <p className="text-sm font-semibold">{topic.topic}</p>
-                <p className="font-mono text-[11px] text-muted-foreground">{topic.solved} solved</p>
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold">{topic.topic}</p>
+                  <p className="mt-1 font-mono text-[10px] uppercase text-muted-foreground">
+                    {toneLabel} · {topic.solved}/{topic.expectedSolved} expected
+                  </p>
+                </div>
+                <p className="font-mono text-[11px] text-muted-foreground">{topic.score}</p>
               </div>
               <div className="mt-2 h-2 rounded-full bg-white/10">
                 <div
@@ -584,8 +674,7 @@ function TopicPanel({
                   style={{ width: `${Math.max(8, topic.score)}%`, backgroundColor: color }}
                 />
               </div>
-              <p className="mt-2 text-xs leading-5 text-muted-foreground">{topic.reason}</p>
-            </div>
+            </button>
           ))
         ) : (
           <p className="text-sm text-muted-foreground">Sync more profile data to populate this section.</p>
@@ -604,39 +693,52 @@ function BenchmarkPanel({ benchmark }: { benchmark?: BenchmarkAnalysis | null })
     coreCoverage: 0,
     topics: [],
   };
-  const visibleTopics = safeBenchmark.topics.slice(0, 7);
+  const visibleTopics = safeBenchmark.topics.slice(0, 4);
+  const remainingTopics = Math.max(0, safeBenchmark.topics.length - visibleTopics.length);
 
   return (
     <div className="glass-panel rounded-xl p-5">
-      <SectionHeader icon={ShieldCheck} eyebrow="level benchmark" title={safeBenchmark.levelLabel} />
-      <div className="mt-5 grid gap-4 lg:grid-cols-[170px_1fr]">
-        <div className="rounded-lg border border-white/10 bg-black/25 p-4">
-          <p className="font-mono text-[10px] uppercase text-muted-foreground">core coverage</p>
-          <p className="mt-3 text-4xl font-semibold">{Math.round(safeBenchmark.coreCoverage)}%</p>
-          <p className="mt-3 text-xs leading-5 text-muted-foreground">{safeBenchmark.basis}</p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <SectionHeader icon={ShieldCheck} eyebrow="level benchmark" title={safeBenchmark.levelLabel} />
+        <div className="rounded-lg border border-cyan-300/20 bg-cyan-300/10 px-4 py-3 text-right">
+          <p className="font-mono text-[10px] uppercase text-cyan-100">core coverage</p>
+          <p className="mt-1 text-3xl font-semibold text-cyan-100">
+            {Math.round(safeBenchmark.coreCoverage)}%
+          </p>
         </div>
-        <div className="space-y-3">
-          <p className="text-sm leading-6 text-muted-foreground">{safeBenchmark.explanation}</p>
+      </div>
+
+      <p className="mt-4 text-sm leading-6 text-muted-foreground">{safeBenchmark.explanation}</p>
+      <p className="mt-2 font-mono text-[10px] uppercase text-muted-foreground">
+        {safeBenchmark.basis}
+      </p>
+
+      <div className="mt-5">
+        <div className="grid gap-2">
           {visibleTopics.length ? (
             visibleTopics.map((topic) => (
-              <div className="rounded-lg border border-white/10 bg-black/25 p-3" key={topic.topic}>
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <p className="text-sm font-semibold">{topic.topic}</p>
-                    <p className="mt-1 font-mono text-[10px] uppercase text-muted-foreground">
-                      {topic.importance} · {topic.actualSolved}/{topic.expectedSolved} expected
-                    </p>
-                  </div>
-                  <span className={`rounded-full px-2 py-1 font-mono text-[10px] uppercase ${statusPillClass(topic.status)}`}>
-                    {statusLabel(topic.status)}
-                  </span>
+              <div
+                className="grid gap-3 rounded-lg border border-white/10 bg-black/25 p-3 md:grid-cols-[minmax(0,1fr)_140px_88px] md:items-center"
+                key={topic.topic}
+              >
+                <div>
+                  <p className="text-sm font-semibold">{topic.topic}</p>
+                  <p className="mt-1 font-mono text-[10px] uppercase text-muted-foreground">
+                    {topic.importance} · {topic.actualSolved}/{topic.expectedSolved} expected
+                  </p>
                 </div>
-                <div className="mt-3 h-2 rounded-full bg-white/10">
+                <div className="h-2 rounded-full bg-white/10">
                   <div
-                    className="h-full rounded-full bg-primary"
-                    style={{ width: `${Math.min(100, Math.max(4, topic.coveragePercent))}%` }}
+                    className="h-full rounded-full"
+                    style={{
+                      width: `${Math.min(100, Math.max(4, topic.coveragePercent))}%`,
+                      backgroundColor: benchmarkStatusColor(topic.status),
+                    }}
                   />
                 </div>
+                <span className={`w-fit rounded-full px-2 py-1 font-mono text-[10px] uppercase ${statusPillClass(topic.status)}`}>
+                  {statusLabel(topic.status)}
+                </span>
               </div>
             ))
           ) : (
@@ -645,70 +747,150 @@ function BenchmarkPanel({ benchmark }: { benchmark?: BenchmarkAnalysis | null })
             </p>
           )}
         </div>
+        {remainingTopics > 0 ? (
+          <p className="mt-3 text-xs text-muted-foreground">
+            +{remainingTopics} more benchmark topic{remainingTopics === 1 ? "" : "s"} included in the analysis evidence.
+          </p>
+        ) : null}
       </div>
     </div>
   );
 }
 
-function EvidencePanel({ evidence }: { evidence?: EvidenceAnalysis | null }) {
-  const safeEvidence = evidence ?? { focusTopic: "", items: [] };
+function TopicEvidencePanel({
+  benchmark,
+  evidence,
+  insights,
+  signal,
+}: {
+  benchmark?: BenchmarkAnalysis | null;
+  evidence?: EvidenceAnalysis | null;
+  insights: AIInsight[];
+  signal: SelectedTopicSignal;
+}) {
+  const evidenceItem = findTopicEvidence(evidence?.items ?? [], signal.topic.topic);
+  const benchmarkItem = findBenchmarkTopic(benchmark?.topics ?? [], signal.topic.topic);
+  const relatedInsight = findRelatedInsight(insights, signal.topic.topic);
+  const coverage = evidenceItem?.coveragePercent ?? benchmarkItem?.coveragePercent ?? signal.topic.coveragePercent;
+  const expectedSolved = evidenceItem?.expectedSolved ?? benchmarkItem?.expectedSolved ?? signal.topic.expectedSolved;
+  const actualSolved = evidenceItem?.actualSolved ?? benchmarkItem?.actualSolved ?? signal.topic.solved;
+  const status = evidenceItem?.status ?? benchmarkItem?.status ?? signal.topic.status;
+  const reason = evidenceItem?.reason ?? benchmarkItem?.reason ?? signal.topic.reason;
+  const solvedDelta = actualSolved - expectedSolved;
+  const deltaLabel = solvedDelta > 0 ? `+${solvedDelta}` : String(solvedDelta);
 
   return (
-    <div className="glass-panel rounded-xl p-5">
-      <SectionHeader icon={SearchCheck} eyebrow="evidence drilldown" title={safeEvidence.focusTopic || "Topic evidence"} />
-      <div className="mt-5 grid gap-4">
-        {safeEvidence.items.length ? (
-          safeEvidence.items.map((item) => (
-            <div className="rounded-lg border border-white/10 bg-black/25 p-4" key={item.topic}>
+    <div className="rounded-xl border border-primary/20 bg-[linear-gradient(135deg,rgba(47,217,244,0.10),rgba(5,5,5,0.30))] p-5">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <SectionHeader icon={SearchCheck} eyebrow={`${signal.groupTitle} evidence`} title={signal.topic.topic} />
+        <span className={`rounded-full px-2 py-1 font-mono text-[10px] uppercase ${statusPillClass(status)}`}>
+          {statusLabel(status)}
+        </span>
+      </div>
+
+      <div className="mt-5 grid gap-4 lg:grid-cols-[0.9fr_1.1fr]">
+        <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-1">
+          <EvidenceMetric label="solved" value={`${actualSolved}/${expectedSolved}`} />
+          <EvidenceMetric label="coverage" value={`${Math.round(coverage)}%`} />
+          <EvidenceMetric label="vs expected" value={deltaLabel} />
+        </div>
+
+        <div className="grid gap-3">
+          <div className="rounded-lg border border-white/10 bg-black/20 p-4">
+            <p className="font-mono text-[10px] uppercase text-tertiary">grounding basis</p>
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">{reason}</p>
+            {signal.topic.platforms.length ? (
+              <div className="mt-3 flex flex-wrap gap-2">
+                {signal.topic.platforms.map((platform) => (
+                  <span
+                    className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-1 text-[11px] text-muted-foreground"
+                    key={platform}
+                  >
+                    {platformLabels[platform as keyof typeof platformLabels] ?? platform}
+                  </span>
+                ))}
+              </div>
+            ) : null}
+          </div>
+
+          {relatedInsight ? (
+            <div className="rounded-lg border border-purple-300/20 bg-purple-300/[0.06] p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h3 className="text-sm font-semibold">{item.topic}</h3>
-                  <p className="mt-1 font-mono text-[10px] uppercase text-muted-foreground">
-                    {item.actualSolved}/{item.expectedSolved} solved · {Math.round(item.coveragePercent)}% coverage
-                  </p>
-                </div>
-                <span className={`rounded-full px-2 py-1 font-mono text-[10px] uppercase ${statusPillClass(item.status)}`}>
-                  {statusLabel(item.status)}
+                <p className="font-mono text-[10px] uppercase text-purple-100">ai context</p>
+                <span className="font-mono text-[10px] text-purple-100">
+                  {relatedInsight.confidence}% confidence
                 </span>
               </div>
-              <p className="mt-3 text-xs leading-5 text-muted-foreground">{item.reason}</p>
-              <div className="mt-3 grid gap-2">
-                {item.recentProblems.length ? (
-                  item.recentProblems.map((problem) => (
-                    <a
-                      className="rounded-md border border-white/10 bg-white/[0.03] p-3 transition hover:border-primary/30"
-                      href={problem.url || "#"}
-                      key={`${item.topic}-${problem.platform}-${problem.title}-${problem.submittedAt}`}
-                      rel="noreferrer"
-                      target="_blank"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-sm font-medium">{problem.title}</p>
-                        <span className="font-mono text-[10px] uppercase text-muted-foreground">
-                          {platformLabels[problem.platform]} · {problem.difficulty}
-                        </span>
-                      </div>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        {problem.verdict} · {formatShortDate(problem.submittedAt)}
-                      </p>
-                    </a>
-                  ))
-                ) : (
-                  <p className="rounded-md border border-white/10 bg-white/[0.03] p-3 text-xs text-muted-foreground">
-                    No recent tagged submission for this topic. Use the benchmark count as the evidence source.
-                  </p>
-                )}
-              </div>
+              <h3 className="mt-2 text-sm font-semibold">{relatedInsight.title}</h3>
+              <p className="mt-2 text-xs leading-5 text-muted-foreground">{relatedInsight.insight}</p>
+              <p className="mt-2 border-l border-purple-300/30 pl-3 text-xs leading-5 text-muted-foreground">
+                {relatedInsight.evidence}
+              </p>
             </div>
+          ) : null}
+        </div>
+      </div>
+
+      <div className="mt-4 grid gap-2 md:grid-cols-2">
+        {evidenceItem?.recentProblems.length ? (
+          evidenceItem.recentProblems.slice(0, 4).map((problem) => (
+            <a
+              className="rounded-md border border-white/10 bg-black/20 p-3 transition hover:border-primary/30"
+              href={problem.url || "#"}
+              key={`${problem.platform}-${problem.title}-${problem.submittedAt}`}
+              rel="noreferrer"
+              target="_blank"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-medium">{problem.title}</p>
+                <span className="font-mono text-[10px] uppercase text-muted-foreground">
+                  {platformLabels[problem.platform]} · {problem.difficulty}
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {problem.verdict} · {formatShortDate(problem.submittedAt)}
+              </p>
+            </a>
           ))
         ) : (
-          <p className="rounded-lg border border-white/10 bg-black/25 p-4 text-sm text-muted-foreground">
-            No weak benchmark topic is available yet. Sync more submissions to populate drilldowns.
+          <p className="rounded-md border border-white/10 bg-black/20 p-3 text-xs text-muted-foreground md:col-span-2">
+            No recent tagged submission is attached to this topic yet. The displayed signal is grounded in benchmark expectations and synced topic counts.
           </p>
         )}
       </div>
     </div>
   );
+}
+
+function EvidenceMetric({ label, value }: { label: string; value: number | string }) {
+  return (
+    <div className="rounded-lg border border-white/10 bg-black/20 p-3">
+      <p className="font-mono text-[10px] uppercase text-muted-foreground">{label}</p>
+      <p className="mt-1 text-xl font-semibold text-primary">{value}</p>
+    </div>
+  );
+}
+
+function findTopicEvidence(items: TopicEvidence[], topic: string) {
+  const normalizedTopic = normalizeTopicName(topic);
+  return items.find((item) => normalizeTopicName(item.topic) === normalizedTopic);
+}
+
+function findBenchmarkTopic(items: TopicBenchmark[], topic: string) {
+  const normalizedTopic = normalizeTopicName(topic);
+  return items.find((item) => normalizeTopicName(item.topic) === normalizedTopic);
+}
+
+function findRelatedInsight(items: AIInsight[], topic: string) {
+  const normalizedTopic = normalizeTopicName(topic);
+  return items.find((item) => {
+    const searchable = normalizeTopicName(`${item.title} ${item.insight} ${item.evidence}`);
+    return searchable.includes(normalizedTopic);
+  });
+}
+
+function normalizeTopicName(value: string) {
+  return value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "");
 }
 
 function QuestionQualityPanel({ quality }: { quality?: QuestionQualityAnalysis | null }) {
@@ -739,7 +921,7 @@ function QuestionQualityPanel({ quality }: { quality?: QuestionQualityAnalysis |
                 <div>
                   <p className="text-sm font-semibold">{item.title}</p>
                   <p className="mt-1 font-mono text-[10px] uppercase text-muted-foreground">
-                    {platformLabels[item.platform]} · {item.difficulty} · {formatShortDate(item.submittedAt)}
+                    {platformLabels[item.platform]} · {questionMetaLabel(item)} · {formatShortDate(item.submittedAt)}
                   </p>
                 </div>
                 <span className={`rounded-full px-2 py-1 font-mono text-[10px] uppercase ${qualityPillClass(item.quality)}`}>
@@ -768,102 +950,77 @@ function QuestionQualityPanel({ quality }: { quality?: QuestionQualityAnalysis |
   );
 }
 
-function SplitComparisonPanel({ comparison }: { comparison?: SplitComparison | null }) {
-  const emptyPlatform = {
-    available: false,
-    summary: "This platform split is not present in the API response.",
+function ProfileNarrativePanel({ narrative }: { narrative?: ProfileNarrative | null }) {
+  const safeNarrative = narrative ?? {
     strengths: [],
     weaknesses: [],
-  };
-  const safeComparison = comparison ?? {
-    leetcode: emptyPlatform,
-    codeforces: emptyPlatform,
-    overlap: [],
+    behaviorPatterns: [],
+    source: "deterministic",
   };
 
   return (
-    <div className="glass-panel rounded-xl p-5">
-      <SectionHeader icon={GitCompare} eyebrow="lc vs cf split" title="Transfer map" />
-      <div className="mt-5 grid gap-4 md:grid-cols-2">
-        <PlatformFocusBlock label="LeetCode" data={safeComparison.leetcode} />
-        <PlatformFocusBlock label="Codeforces" data={safeComparison.codeforces} />
-      </div>
-      <div className="mt-5 space-y-3">
-        {safeComparison.overlap.length ? safeComparison.overlap.map((item) => (
-          <div className="rounded-lg border border-white/10 bg-black/25 p-3" key={item.topic}>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-sm font-semibold">{item.topic}</p>
-              <p className="font-mono text-[10px] uppercase text-muted-foreground">
-                LC {item.leetcodeSolved} · CF {item.codeforcesSolved}
-              </p>
-            </div>
-            <p className="mt-2 text-xs leading-5 text-muted-foreground">{item.signal}</p>
-          </div>
-        )) : (
-          <p className="rounded-lg border border-white/10 bg-black/25 p-4 text-sm text-muted-foreground">
-            No LC/CF overlap data is available in the current response.
-          </p>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function PlatformFocusBlock({
-  label,
-  data,
-}: {
-  label: string;
-  data: SplitComparison["leetcode"];
-}) {
-  return (
-    <div className="rounded-lg border border-white/10 bg-black/25 p-4">
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-sm font-semibold">{label}</p>
-        <span className="font-mono text-[10px] uppercase text-muted-foreground">
-          {data.available ? "synced" : "missing"}
+    <div className="rounded-xl border border-white/10 bg-[linear-gradient(135deg,rgba(100,244,172,0.08),rgba(5,5,5,0.32))] p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <SectionHeader icon={Brain} eyebrow="profile readout" title="Strengths, risks, behavior" />
+        <span className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-1 font-mono text-[10px] uppercase text-muted-foreground">
+          {safeNarrative.source === "ai" ? "ai generated" : "deterministic"}
         </span>
       </div>
-      <p className="mt-2 text-xs leading-5 text-muted-foreground">{data.summary}</p>
-      <div className="mt-4 grid gap-3">
-        <TopicChipList label="strengths" topics={data.strengths} />
-        <TopicChipList label="weaknesses" topics={data.weaknesses} />
+
+      <div className="mt-5 grid gap-4">
+        <NarrativeColumn
+          color="#64f4ac"
+          items={safeNarrative.strengths}
+          title="Strengths"
+        />
+        <NarrativeColumn
+          color="#ff6b6b"
+          items={safeNarrative.weaknesses}
+          title="Weaknesses"
+        />
+        <NarrativeColumn
+          color="#ffb454"
+          items={safeNarrative.behaviorPatterns}
+          title="Behavior patterns"
+        />
       </div>
     </div>
   );
 }
 
-function WeaknessTrendPanel({ trend }: { trend?: WeaknessTrend | null }) {
-  const safeTrend = trend ?? {
-    status: "unavailable",
-    summary: "The API response did not include weakness trend data.",
-    items: [],
-  };
-
+function NarrativeColumn({
+  color,
+  items,
+  title,
+}: {
+  color: string;
+  items: ProfileNarrativeItem[];
+  title: string;
+}) {
   return (
-    <div className="glass-panel rounded-xl p-5">
-      <SectionHeader icon={LineChart} eyebrow="weakness trend" title={safeTrend.status} />
-      <p className="mt-4 text-sm leading-6 text-muted-foreground">{safeTrend.summary}</p>
-      <div className="mt-5 grid gap-3">
-        {safeTrend.items.length ? (
-          safeTrend.items.map((item) => (
-            <div className="rounded-lg border border-white/10 bg-black/25 p-4" key={item.topic}>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="text-sm font-semibold">{item.topic}</p>
-                <span className="rounded-full border border-white/10 px-2 py-1 font-mono text-[10px] uppercase text-muted-foreground">
-                  {item.direction}
-                </span>
+    <div>
+      <p className="font-mono text-[10px] uppercase" style={{ color }}>
+        {title}
+      </p>
+      <div className="mt-2 grid gap-2">
+        {items.length ? (
+          items.map((item) => (
+            <div className="rounded-lg border border-white/10 bg-black/25 p-3" key={`${title}-${item.title}`}>
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold">{item.title}</p>
+                  <p className="mt-1 text-xs leading-5 text-muted-foreground">{item.detail}</p>
+                </div>
+                <span className="font-mono text-[10px] text-muted-foreground">{item.confidence}%</span>
               </div>
-              <p className="mt-2 font-mono text-[10px] uppercase text-primary">
-                current {item.currentScore}
-                {item.previousScore === null || item.previousScore === undefined ? "" : ` · previous ${item.previousScore}`}
+              <p className="mt-2 border-l pl-3 text-[11px] leading-5 text-muted-foreground" style={{ borderColor: color }}>
+                {item.evidence}
               </p>
-              <p className="mt-2 text-xs leading-5 text-muted-foreground">{item.evidence}</p>
             </div>
           ))
         ) : (
-          <p className="rounded-lg border border-white/10 bg-black/25 p-4 text-sm text-muted-foreground">
-            No weakness trend items are available.
+          <p className="rounded-lg border border-white/10 bg-black/20 p-3 text-xs text-muted-foreground">
+            Sync more evidence to populate this readout.
           </p>
         )}
       </div>
@@ -871,20 +1028,69 @@ function WeaknessTrendPanel({ trend }: { trend?: WeaknessTrend | null }) {
   );
 }
 
-function TopicChipList({ label, topics }: { label: string; topics: string[] }) {
+function CoachPanel({
+  insights,
+  recommendations,
+}: {
+  insights: AIInsight[];
+  recommendations: AnalysisRecommendation[];
+}) {
+  const primaryInsight = insights[0];
+  const supportingInsights = insights.slice(1);
+
   return (
-    <div>
-      <p className="font-mono text-[10px] uppercase text-muted-foreground">{label}</p>
-      <div className="mt-2 flex flex-wrap gap-2">
-        {topics.length ? (
-          topics.map((topic) => (
-            <span className="rounded-full bg-white/[0.04] px-2 py-1 text-[11px] text-muted-foreground" key={topic}>
-              {topic}
-            </span>
-          ))
-        ) : (
-          <span className="text-xs text-muted-foreground">No signal yet</span>
-        )}
+    <div className="rounded-xl border border-primary/20 bg-[linear-gradient(135deg,rgba(221,183,255,0.10),rgba(5,5,5,0.34))] p-5">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <SectionHeader icon={Brain} eyebrow="coach layer" title="AI readout and next actions" />
+        {primaryInsight ? (
+          <span className="rounded-md border border-primary/25 bg-primary/10 px-3 py-2 font-mono text-[10px] uppercase text-primary">
+            {primaryInsight.confidence}% confidence
+          </span>
+        ) : null}
+      </div>
+
+      <div className="mt-5 grid gap-5 xl:grid-cols-[0.9fr_1.1fr]">
+        <div className="rounded-lg border border-white/10 bg-black/25 p-4">
+          <p className="font-mono text-[10px] uppercase text-tertiary">diagnosis</p>
+          {primaryInsight ? (
+            <>
+              <h3 className="mt-2 text-xl font-semibold">{primaryInsight.title}</h3>
+              <p className="mt-3 text-sm leading-6 text-muted-foreground">{primaryInsight.insight}</p>
+              <p className="mt-4 border-l border-primary/40 pl-3 text-xs leading-5 text-muted-foreground">
+                {primaryInsight.evidence}
+              </p>
+            </>
+          ) : (
+            <p className="mt-3 text-sm text-muted-foreground">
+              AI readout is unavailable. Deterministic recommendations are still shown from synced data.
+            </p>
+          )}
+          {supportingInsights.length ? (
+            <div className="mt-4 grid gap-2">
+              {supportingInsights.map((insight) => (
+                <div className="rounded-md border border-white/10 bg-white/[0.03] p-3" key={insight.title}>
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-sm font-semibold">{insight.title}</p>
+                    <span className="font-mono text-[10px] text-primary">{insight.confidence}%</span>
+                  </div>
+                  <p className="mt-1 text-xs leading-5 text-muted-foreground">{insight.insight}</p>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </div>
+
+        <div className="grid gap-3">
+          {recommendations.length ? (
+            recommendations.map((recommendation) => (
+              <RecommendationCard key={recommendation.id} recommendation={recommendation} />
+            ))
+          ) : (
+            <p className="rounded-lg border border-white/10 bg-black/25 p-4 text-sm text-muted-foreground">
+              No recommendations are available yet. Sync more profile data to generate action items.
+            </p>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -896,6 +1102,8 @@ function RecommendationCard({ recommendation }: { recommendation: AnalysisRecomm
       ? "border-red-300/20 bg-red-400/[0.04]"
       : "border-white/10 bg-black/25";
   const isAIRecommendation = recommendation.id.startsWith("ai-");
+  const visibleActions = recommendation.actions.slice(0, 2);
+  const extraActions = Math.max(0, recommendation.actions.length - visibleActions.length);
 
   return (
     <div className={`rounded-lg border p-4 ${tone}`}>
@@ -913,13 +1121,18 @@ function RecommendationCard({ recommendation }: { recommendation: AnalysisRecomm
         </div>
       </div>
       <p className="mt-2 text-sm leading-6 text-muted-foreground">{recommendation.reason}</p>
-      <ul className="mt-3 space-y-2">
-        {recommendation.actions.map((action) => (
+      <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+        {visibleActions.map((action) => (
           <li className="flex gap-2 text-sm text-muted-foreground" key={action}>
             <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
             <span>{action}</span>
           </li>
         ))}
+        {extraActions > 0 ? (
+          <li className="font-mono text-[10px] uppercase text-muted-foreground">
+            +{extraActions} more action{extraActions === 1 ? "" : "s"}
+          </li>
+        ) : null}
       </ul>
     </div>
   );
@@ -976,6 +1189,23 @@ function statusLabel(status: string) {
   return status.replace("_", " ");
 }
 
+function benchmarkStatusColor(status: string) {
+  switch (status) {
+    case "ahead":
+      return "#2fd9f4";
+    case "on_track":
+      return "#64f4ac";
+    case "watch":
+      return "#ffb454";
+    case "weak":
+      return "#ddb7ff";
+    case "gap":
+      return "#ff6b6b";
+    default:
+      return "#c8d3ff";
+  }
+}
+
 function statusPillClass(status: string) {
   switch (status) {
     case "ahead":
@@ -1008,6 +1238,16 @@ function qualityPillClass(quality: string) {
     default:
       return "border border-white/10 bg-white/[0.04] text-muted-foreground";
   }
+}
+
+function questionMetaLabel(item: QuestionQualityAnalysis["items"][number]) {
+  if (item.difficulty !== "Unknown") {
+    return item.difficulty;
+  }
+  if (item.platform === "codeforces" && item.tags.length > 0) {
+    return item.tags.slice(0, 2).join(", ");
+  }
+  return item.difficulty;
 }
 
 function formatShortDate(value: string) {

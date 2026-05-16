@@ -72,8 +72,8 @@ type ProfileAnalysisResponse struct {
 	Benchmark          BenchmarkAnalysis        `json:"benchmark"`
 	Evidence           EvidenceAnalysis         `json:"evidence"`
 	SplitComparison    SplitComparison          `json:"splitComparison"`
-	WeaknessTrend      WeaknessTrend            `json:"weaknessTrend"`
 	QuestionQuality    QuestionQualityAnalysis  `json:"questionQuality"`
+	ProfileNarrative   ProfileNarrative         `json:"profileNarrative"`
 	SkillScores        []SkillScore             `json:"skillScores"`
 	Recommendations    []AnalysisRecommendation `json:"recommendations"`
 	AIInsights         []AIInsight              `json:"aiInsights"`
@@ -273,20 +273,6 @@ type SplitOverlap struct {
 	Signal           string `json:"signal"`
 }
 
-type WeaknessTrend struct {
-	Status  string              `json:"status"`
-	Summary string              `json:"summary"`
-	Items   []WeaknessTrendItem `json:"items"`
-}
-
-type WeaknessTrendItem struct {
-	Topic         string `json:"topic"`
-	CurrentScore  int    `json:"currentScore"`
-	PreviousScore *int   `json:"previousScore"`
-	Direction     string `json:"direction"`
-	Evidence      string `json:"evidence"`
-}
-
 type QuestionQualityAnalysis struct {
 	Label   string                `json:"label"`
 	Score   int                   `json:"score"`
@@ -307,6 +293,20 @@ type QuestionQualityItem struct {
 	Tags        []string `json:"tags"`
 }
 
+type ProfileNarrative struct {
+	Strengths        []ProfileNarrativeItem `json:"strengths"`
+	Weaknesses       []ProfileNarrativeItem `json:"weaknesses"`
+	BehaviorPatterns []ProfileNarrativeItem `json:"behaviorPatterns"`
+	Source           string                 `json:"source"`
+}
+
+type ProfileNarrativeItem struct {
+	Title      string `json:"title"`
+	Detail     string `json:"detail"`
+	Evidence   string `json:"evidence"`
+	Confidence int    `json:"confidence"`
+}
+
 type AnalysisRecommendation struct {
 	ID         string   `json:"id"`
 	Priority   string   `json:"priority"`
@@ -324,6 +324,7 @@ type AIInsight struct {
 }
 
 type AICoachResponse struct {
-	Insights        []AIInsight              `json:"insights"`
-	Recommendations []AnalysisRecommendation `json:"recommendations"`
+	Insights         []AIInsight              `json:"insights"`
+	ProfileNarrative ProfileNarrative         `json:"profileNarrative"`
+	Recommendations  []AnalysisRecommendation `json:"recommendations"`
 }

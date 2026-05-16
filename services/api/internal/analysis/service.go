@@ -2,10 +2,12 @@ package analysis
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -120,7 +122,6 @@ func filterAnalysisData(data *profileAnalysisData, mode string) *profileAnalysis
 		Platforms:      []platformAnalysisData{},
 		Ratings:        []analysisRatingEvent{},
 		RecentProblems: []analysisRecentProblem{},
-		Snapshots:      data.Snapshots,
 	}
 	for _, platform := range data.Platforms {
 		if platform.Platform == mode {
@@ -179,8 +180,8 @@ func buildProfileAnalysis(data *profileAnalysisData, now time.Time, mode string)
 	response.Benchmark = buildBenchmarkAnalysis(data.Platforms, mode)
 	response.Evidence = buildEvidenceAnalysis(response.Benchmark, topicAnalysis, data.RecentProblems)
 	response.SplitComparison = buildSplitComparison(data.Platforms)
-	response.WeaknessTrend = buildWeaknessTrend(mode, topicAnalysis, data.Snapshots)
 	response.QuestionQuality = buildQuestionQualityAnalysis(data.RecentProblems, response)
+	response.ProfileNarrative = buildProfileNarrative(response)
 	response.SkillScores = buildSkillScores(response)
 	response.Recommendations = buildRecommendations(response)
 	response.AIInsights = buildAIInsights(response)
@@ -193,23 +194,50 @@ func (s *Service) applyAICoach(ctx context.Context, result *ProfileAnalysisRespo
 		return
 	}
 
-	coachCtx, cancel := context.WithTimeout(ctx, 95*time.Second)
+	coachCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
 	coach, err := s.coach.GenerateCoach(coachCtx, result)
 	if err != nil {
-		if s.logger != nil {
-			s.logger.Warn("ai coach generation failed", "error", err)
-		}
+		s.logAICoachFailure(err)
 		return
 	}
 
 	if len(coach.Insights) > 0 {
 		result.AIInsights = append(coach.Insights, result.AIInsights...)
 	}
+	if hasProfileNarrative(coach.ProfileNarrative) {
+		if strings.TrimSpace(coach.ProfileNarrative.Source) == "" {
+			coach.ProfileNarrative.Source = "ai"
+		}
+		result.ProfileNarrative = coach.ProfileNarrative
+	}
 	if len(coach.Recommendations) > 0 {
 		result.Recommendations = append(coach.Recommendations, result.Recommendations...)
 	}
+}
+
+func hasProfileNarrative(narrative ProfileNarrative) bool {
+	return len(narrative.Strengths) > 0 || len(narrative.Weaknesses) > 0 || len(narrative.BehaviorPatterns) > 0
+}
+
+func (s *Service) logAICoachFailure(err error) {
+	if s == nil || s.logger == nil || err == nil {
+		return
+	}
+	if isSoftAICoachError(err) {
+		s.logger.Debug("ai coach generation skipped", "error", err)
+		return
+	}
+	s.logger.Warn("ai coach generation failed", "error", err)
+}
+
+func isSoftAICoachError(err error) bool {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	message := err.Error()
+	return strings.Contains(message, "decode ai coach json")
 }
 
 func buildPlatformAnalysis(rows []platformAnalysisData, ratings map[string]PlatformRatingSignal) []PlatformAnalysis {
@@ -665,6 +693,154 @@ func (result *ProfileAnalysisResponse) PlatformBreakdownMediumHardShare() float6
 	}
 
 	return percent(medium+hard, easy+medium+hard)
+}
+
+func buildProfileNarrative(result *ProfileAnalysisResponse) ProfileNarrative {
+	strengths := []ProfileNarrativeItem{}
+	weaknesses := []ProfileNarrativeItem{}
+	behaviors := []ProfileNarrativeItem{}
+
+	if result.RatingAnalysis.CurrentRating != nil {
+		strengths = append(strengths, ProfileNarrativeItem{
+			Title:      "Rating base is real",
+			Detail:     fmt.Sprintf("%s rating signal is strong enough to treat this as a trained profile, not a beginner baseline.", platformDisplayName(result.RatingAnalysis.PrimaryPlatform)),
+			Evidence:   fmt.Sprintf("Current rating %d, max rating %s, 90-day change %+d.", *result.RatingAnalysis.CurrentRating, optionalRatingText(result.RatingAnalysis.MaxRating), result.RatingAnalysis.Change90Days),
+			Confidence: 84,
+		})
+	}
+
+	if len(result.TopicAnalysis.Strong) > 0 {
+		topics := topicNames(result.TopicAnalysis.Strong)
+		if len(topics) > 3 {
+			topics = topics[:3]
+		}
+		title := "Topic strengths are visible"
+		if containsAnyTopic(topics, "Math", "Implementation", "Greedy") {
+			title = "CP/math instincts show up"
+		}
+		strengths = append(strengths, ProfileNarrativeItem{
+			Title:      title,
+			Detail:     "Your strongest solved-topic evidence is not random volume; it clusters around repeatable CP/DSA patterns.",
+			Evidence:   fmt.Sprintf("Top strength signals: %s.", strings.Join(topics, ", ")),
+			Confidence: 82,
+		})
+	}
+
+	if len(strengths) == 0 {
+		strengths = append(strengths, ProfileNarrativeItem{
+			Title:      "Solved volume exists",
+			Detail:     "There is enough synced solved-problem evidence to produce a personalized training readout.",
+			Evidence:   fmt.Sprintf("%d total solved across included profiles.", result.Overview.TotalSolved),
+			Confidence: 70,
+		})
+	}
+
+	if result.Consistency.Score < 70 {
+		weaknesses = append(weaknesses, ProfileNarrativeItem{
+			Title:      "Consistency is the main limiter",
+			Detail:     "The current data points more to rhythm risk than raw ability risk.",
+			Evidence:   result.Consistency.Reason,
+			Confidence: 86,
+		})
+	}
+
+	weakFocus := firstTopic(result.TopicAnalysis.Gaps, result.TopicAnalysis.Weak)
+	if weakFocus.Topic != "" {
+		weaknesses = append(weaknesses, ProfileNarrativeItem{
+			Title:      "Topic variety needs work",
+			Detail:     fmt.Sprintf("%s is under the expected coverage for your benchmark level.", weakFocus.Topic),
+			Evidence:   weakFocus.Reason,
+			Confidence: 82,
+		})
+	}
+
+	if len(weaknesses) == 0 {
+		weaknesses = append(weaknesses, ProfileNarrativeItem{
+			Title:      "Next weakness needs more evidence",
+			Detail:     "No severe core weakness is visible, so the next improvement should come from deliberate benchmark tracking.",
+			Evidence:   fmt.Sprintf("%d weak/gap topics found in this view.", result.Overview.WeakTopicCount),
+			Confidence: 64,
+		})
+	}
+
+	if result.Consistency.ActiveDays30 > 0 && result.Consistency.ActiveDays30 <= 10 && result.Consistency.Accepted30 >= 10 {
+		behaviors = append(behaviors, ProfileNarrativeItem{
+			Title:      "Bursty practice pattern",
+			Detail:     "You tend to generate meaningful accepted volume on relatively few active days instead of distributing practice.",
+			Evidence:   fmt.Sprintf("%d accepted submissions across only %d active days in the last 30 days.", result.Consistency.Accepted30, result.Consistency.ActiveDays30),
+			Confidence: 84,
+		})
+	}
+
+	if result.Overview.TotalSubmissions30 > 0 {
+		attemptsPerAccepted := ratio(result.Overview.TotalSubmissions30, max(1, result.Overview.Accepted30))
+		if result.Overview.AcceptanceRate30 >= 65 && attemptsPerAccepted <= 1.8 {
+			behaviors = append(behaviors, ProfileNarrativeItem{
+				Title:      "Low revisit signal",
+				Detail:     "Recent submissions look like quick conversions; add explicit upsolve/revisit notes so one-pass solves still create learning.",
+				Evidence:   fmt.Sprintf("%.1f%% recent acceptance with %.1f submissions per accepted problem.", result.Overview.AcceptanceRate30, attemptsPerAccepted),
+				Confidence: 72,
+			})
+		}
+	}
+
+	if totalRatingContestCount(result.RatingAnalysis.ByPlatform) > 0 && result.RatingAnalysis.Change90Days == 0 {
+		behaviors = append(behaviors, ProfileNarrativeItem{
+			Title:      "Rated contest signal is flat",
+			Detail:     "The current rating timeline does not show recent movement, so contest cadence should be tracked separately.",
+			Evidence:   fmt.Sprintf("%d synced rating events and %+d rating change over 90 days.", totalRatingContestCount(result.RatingAnalysis.ByPlatform), result.RatingAnalysis.Change90Days),
+			Confidence: 68,
+		})
+	}
+
+	if len(behaviors) == 0 {
+		behaviors = append(behaviors, ProfileNarrativeItem{
+			Title:      "Behavior signal is still forming",
+			Detail:     "Recent synced activity is not enough to confidently separate habits from one-off practice sessions.",
+			Evidence:   fmt.Sprintf("%d active days and %d accepted submissions in the last 30 days.", result.Consistency.ActiveDays30, result.Consistency.Accepted30),
+			Confidence: 60,
+		})
+	}
+
+	return ProfileNarrative{
+		Strengths:        limitNarrativeItems(strengths, 3),
+		Weaknesses:       limitNarrativeItems(weaknesses, 3),
+		BehaviorPatterns: limitNarrativeItems(behaviors, 3),
+		Source:           "deterministic",
+	}
+}
+
+func optionalRatingText(rating *int) string {
+	if rating == nil {
+		return "unknown"
+	}
+	return strconv.Itoa(*rating)
+}
+
+func containsAnyTopic(topics []string, expected ...string) bool {
+	for _, topic := range topics {
+		for _, item := range expected {
+			if strings.EqualFold(topic, item) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func totalRatingContestCount(items []PlatformRatingSignal) int {
+	total := 0
+	for _, item := range items {
+		total += item.ContestCount
+	}
+	return total
+}
+
+func limitNarrativeItems(items []ProfileNarrativeItem, limit int) []ProfileNarrativeItem {
+	if len(items) <= limit {
+		return items
+	}
+	return items[:limit]
 }
 
 func buildSkillScores(result *ProfileAnalysisResponse) []SkillScore {

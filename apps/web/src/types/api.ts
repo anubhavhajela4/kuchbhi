@@ -140,8 +140,8 @@ export type ProfileAnalysisResponse = {
   benchmark: BenchmarkAnalysis;
   evidence: EvidenceAnalysis;
   splitComparison: SplitComparison;
-  weaknessTrend: WeaknessTrend;
   questionQuality: QuestionQualityAnalysis;
+  profileNarrative: ProfileNarrative;
   skillScores: SkillScore[];
   recommendations: AnalysisRecommendation[];
   aiInsights: AIInsight[];
@@ -341,20 +341,6 @@ export type SplitOverlap = {
   signal: string;
 };
 
-export type WeaknessTrend = {
-  status: string;
-  summary: string;
-  items: WeaknessTrendItem[];
-};
-
-export type WeaknessTrendItem = {
-  topic: string;
-  currentScore: number;
-  previousScore?: number | null;
-  direction: string;
-  evidence: string;
-};
-
 export type QuestionQualityAnalysis = {
   label: string;
   score: number;
@@ -373,6 +359,20 @@ export type QuestionQualityItem = {
   reason: string;
   url: string;
   tags: string[];
+};
+
+export type ProfileNarrative = {
+  strengths: ProfileNarrativeItem[];
+  weaknesses: ProfileNarrativeItem[];
+  behaviorPatterns: ProfileNarrativeItem[];
+  source: "deterministic" | "ai" | string;
+};
+
+export type ProfileNarrativeItem = {
+  title: string;
+  detail: string;
+  evidence: string;
+  confidence: number;
 };
 
 export type AnalysisRecommendation = {

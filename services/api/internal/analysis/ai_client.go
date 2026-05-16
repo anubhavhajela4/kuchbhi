@@ -52,7 +52,7 @@ func (provider *OpenRouterCoachProvider) GenerateCoach(ctx context.Context, resu
 	requestBody, err := json.Marshal(openRouterChatRequest{
 		Model:          provider.model,
 		Temperature:    0.2,
-		MaxTokens:      500,
+		MaxTokens:      850,
 		ResponseFormat: openRouterResponseFormat{Type: "json_object"},
 		Messages: []openRouterMessage{
 			{
@@ -63,6 +63,7 @@ func (provider *OpenRouterCoachProvider) GenerateCoach(ctx context.Context, resu
 					"Return compact, specific coaching, not generic motivation.",
 					"Do not invent contests, problems, rankings, or personal facts.",
 					"Return valid JSON only, with no markdown fences.",
+					"Every JSON object key must be double-quoted.",
 				}, " "),
 			},
 			{
@@ -74,6 +75,11 @@ Return this exact JSON shape:
   "insights": [
     {"title": "short title", "insight": "one concrete diagnosis", "evidence": "cite numeric evidence from payload", "confidence": 0-100}
   ],
+  "profileNarrative": {
+    "strengths": [{"title": "short label", "detail": "one-line appreciation", "evidence": "numeric evidence", "confidence": 0-100}],
+    "weaknesses": [{"title": "short label", "detail": "one-line criticism", "evidence": "numeric evidence", "confidence": 0-100}],
+    "behaviorPatterns": [{"title": "short label", "detail": "one-line behavioral pattern", "evidence": "numeric evidence", "confidence": 0-100}]
+  },
   "recommendations": [
     {"id": "ai-coach-primary", "priority": "high|medium|low", "title": "short action title", "reason": "why this is the next move", "actions": ["action 1", "action 2"], "confidence": 0-100}
   ]
@@ -81,10 +87,15 @@ Return this exact JSON shape:
 
 Rules:
 - Include exactly 1 insight and exactly 1 recommendation.
+- Include 2 strengths, 2 weaknesses, and 2 behaviorPatterns.
+- Appreciate rating, math skill, CP instincts, or topic strengths when the payload supports it.
+- Criticize consistency gaps, low topic variety, bursty activity, low revisit/upsolve signal, or stale contest signal when supported.
+- Do not claim missed contests unless contest/rating evidence supports that; when uncertain, say rated contest signal is thin or stale.
 - For leetcode mode, make the recommendation DSA-pattern focused.
 - For codeforces mode, make it contest/upsolving focused.
 - For aggregate mode, combine LeetCode and Codeforces signals and avoid over-weighting CodeChef.
 - Every evidence field must include at least one number from the payload.
+- Keep profileNarrative detail fields under 140 characters.
 
 Payload:
 %s`, string(payload)),
@@ -170,6 +181,7 @@ type aiPromptPayload struct {
 	Growth             GrowthAnalysis           `json:"growth"`
 	Benchmark          BenchmarkAnalysis        `json:"benchmark"`
 	QuestionQuality    QuestionQualityAnalysis  `json:"questionQuality"`
+	ProfileNarrative   ProfileNarrative         `json:"profileNarrative"`
 	SkillScores        []SkillScore             `json:"skillScores"`
 	PlatformBreakdown  []aiPlatformPromptSignal `json:"platformBreakdown"`
 }
@@ -231,6 +243,7 @@ func buildAIPromptPayload(result *ProfileAnalysisResponse) aiPromptPayload {
 		Growth:             result.Growth,
 		Benchmark:          trimBenchmarkForAI(result.Benchmark),
 		QuestionQuality:    trimQuestionQualityForAI(result.QuestionQuality),
+		ProfileNarrative:   result.ProfileNarrative,
 		SkillScores:        result.SkillScores,
 		PlatformBreakdown:  platforms,
 	}
@@ -303,7 +316,36 @@ func sanitizeCoachResponse(coach AICoachResponse) AICoachResponse {
 		}
 	}
 
-	return AICoachResponse{Insights: insights, Recommendations: recommendations}
+	narrative := sanitizeProfileNarrative(coach.ProfileNarrative)
+
+	return AICoachResponse{Insights: insights, ProfileNarrative: narrative, Recommendations: recommendations}
+}
+
+func sanitizeProfileNarrative(narrative ProfileNarrative) ProfileNarrative {
+	return ProfileNarrative{
+		Strengths:        sanitizeNarrativeItems(narrative.Strengths, 3),
+		Weaknesses:       sanitizeNarrativeItems(narrative.Weaknesses, 3),
+		BehaviorPatterns: sanitizeNarrativeItems(narrative.BehaviorPatterns, 3),
+		Source:           "ai",
+	}
+}
+
+func sanitizeNarrativeItems(items []ProfileNarrativeItem, limit int) []ProfileNarrativeItem {
+	cleaned := make([]ProfileNarrativeItem, 0, min(len(items), limit))
+	for _, item := range items {
+		item.Title = trimToLength(strings.TrimSpace(item.Title), 70)
+		item.Detail = trimToLength(strings.TrimSpace(item.Detail), 180)
+		item.Evidence = trimToLength(strings.TrimSpace(item.Evidence), 180)
+		item.Confidence = clampInt(item.Confidence, 0, 100)
+		if item.Title == "" || item.Detail == "" || item.Evidence == "" {
+			continue
+		}
+		cleaned = append(cleaned, item)
+		if len(cleaned) == limit {
+			break
+		}
+	}
+	return cleaned
 }
 
 func normalizeAIRecommendationID(id string) string {

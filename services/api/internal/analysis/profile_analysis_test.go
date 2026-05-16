@@ -87,6 +87,9 @@ func TestBuildProfileAnalysisUsesSyncedPlatformEvidence(t *testing.T) {
 	if result.QuestionQuality.Score == 0 || len(result.QuestionQuality.Items) != 1 {
 		t.Fatalf("expected recent question quality scoring, got %#v", result.QuestionQuality)
 	}
+	if len(result.ProfileNarrative.Strengths) == 0 || len(result.ProfileNarrative.Weaknesses) == 0 || len(result.ProfileNarrative.BehaviorPatterns) == 0 {
+		t.Fatalf("expected profile narrative buckets, got %#v", result.ProfileNarrative)
+	}
 }
 
 func TestBuildProfileAnalysisSupportsModeFilteringAndAggregateRatingPriority(t *testing.T) {
@@ -170,6 +173,47 @@ func TestBuildProfileAnalysisSupportsModeFilteringAndAggregateRatingPriority(t *
 	}
 }
 
+func TestRecentProblemFromActivityDetailBuildsFallbackQuestionEvidence(t *testing.T) {
+	problem, ok := recentProblemFromActivityDetail("leetcode", profilesync.RecentProblemDetail{
+		Title:         "Two Sum",
+		TitleSlug:     "two-sum",
+		StatusDisplay: "Accepted",
+		Language:      "golang",
+		Difficulty:    "Easy",
+		TopicTags:     []string{"array", "hash-table"},
+		SubmittedAt:   "2026-05-11T12:30:00Z",
+	})
+	if !ok {
+		t.Fatal("expected leetcode recent detail to be converted")
+	}
+	if problem.URL != "https://leetcode.com/problems/two-sum/" {
+		t.Fatalf("unexpected leetcode URL: %q", problem.URL)
+	}
+	if problem.Difficulty == nil || *problem.Difficulty != 1 {
+		t.Fatalf("expected leetcode Easy difficulty value 1, got %#v", problem.Difficulty)
+	}
+	if len(problem.Tags) != 2 {
+		t.Fatalf("expected topic tags to be preserved, got %#v", problem.Tags)
+	}
+
+	codeforces, ok := recentProblemFromActivityDetail("codeforces", profilesync.RecentProblemDetail{
+		Title:         "A. Helpful Maths",
+		TitleSlug:     "339:A",
+		StatusDisplay: "OK",
+		Difficulty:    "<=1200",
+		SubmittedAt:   "2026-05-10T10:00:00Z",
+	})
+	if !ok {
+		t.Fatal("expected codeforces recent detail to be converted")
+	}
+	if codeforces.URL != "https://codeforces.com/problemset/problem/339/A" {
+		t.Fatalf("unexpected codeforces URL: %q", codeforces.URL)
+	}
+	if codeforces.Difficulty == nil || *codeforces.Difficulty != 1200 {
+		t.Fatalf("expected codeforces bucket to become 1200, got %#v", codeforces.Difficulty)
+	}
+}
+
 func TestTopicWeaknessUsesLevelExpectationsInsteadOfNicheLowCounts(t *testing.T) {
 	now := time.Date(2026, 5, 14, 12, 0, 0, 0, time.UTC)
 	codeforcesRating := 1650
@@ -216,6 +260,11 @@ func TestApplyAICoachPrependsAIOutputWithoutDroppingDeterministicSignals(t *test
 			Insights: []AIInsight{
 				{Title: "AI focus", Insight: "Prioritize graph recognition.", Evidence: "Graphs has 4 solved vs 40 greedy.", Confidence: 84},
 			},
+			ProfileNarrative: ProfileNarrative{
+				Strengths: []ProfileNarrativeItem{
+					{Title: "Rating base", Detail: "The rating is meaningful.", Evidence: "1540 current rating.", Confidence: 82},
+				},
+			},
 			Recommendations: []AnalysisRecommendation{
 				{
 					ID:         "ai-coach-primary",
@@ -236,6 +285,29 @@ func TestApplyAICoachPrependsAIOutputWithoutDroppingDeterministicSignals(t *test
 	}
 	if len(result.Recommendations) != 2 || result.Recommendations[0].ID != "ai-coach-primary" {
 		t.Fatalf("expected AI recommendation to be prepended, got %#v", result.Recommendations)
+	}
+	if result.ProfileNarrative.Source != "ai" || len(result.ProfileNarrative.Strengths) != 1 {
+		t.Fatalf("expected AI profile narrative to replace fallback, got %#v", result.ProfileNarrative)
+	}
+}
+
+func TestSoftAICoachErrorsDoNotReplaceDeterministicSignals(t *testing.T) {
+	result := &ProfileAnalysisResponse{
+		Recommendations: []AnalysisRecommendation{{ID: "deterministic", Title: "Train around 1200-1400"}},
+		AIInsights:      []AIInsight{{Title: "Deterministic insight", Insight: "Use synced metrics.", Evidence: "10 solved", Confidence: 70}},
+	}
+	service := NewService(nil, staticCoachProvider{err: context.Canceled})
+
+	service.applyAICoach(context.Background(), result)
+
+	if len(result.AIInsights) != 1 || result.AIInsights[0].Title != "Deterministic insight" {
+		t.Fatalf("expected deterministic insight to remain unchanged, got %#v", result.AIInsights)
+	}
+	if len(result.Recommendations) != 1 || result.Recommendations[0].ID != "deterministic" {
+		t.Fatalf("expected deterministic recommendation to remain unchanged, got %#v", result.Recommendations)
+	}
+	if !isSoftAICoachError(context.Canceled) {
+		t.Fatal("expected context cancellation to be classified as soft AI coach error")
 	}
 }
 

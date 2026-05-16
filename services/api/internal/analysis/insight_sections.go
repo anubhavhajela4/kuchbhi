@@ -196,72 +196,6 @@ func buildSplitOverlap(leetcodeRows []platformAnalysisData, codeforcesRows []pla
 	return result
 }
 
-func buildWeaknessTrend(mode string, topics TopicAnalysis, snapshots []analysisSnapshot) WeaknessTrend {
-	current := append(append([]TopicSignalDetail{}, topics.Weak...), topics.Gaps...)
-	if len(current) == 0 {
-		return WeaknessTrend{
-			Status:  "stable",
-			Summary: "No current core weakness is visible from the synced benchmark.",
-			Items:   []WeaknessTrendItem{},
-		}
-	}
-
-	items := make([]WeaknessTrendItem, 0, min(4, len(current)))
-	if mode != "all" || len(snapshots) == 0 {
-		for _, topic := range current[:min(4, len(current))] {
-			items = append(items, WeaknessTrendItem{
-				Topic:        topic.Topic,
-				CurrentScore: topic.Score,
-				Direction:    "baseline",
-				Evidence:     "This is the current baseline. Trend becomes meaningful after analysis snapshots are saved over time.",
-			})
-		}
-		return WeaknessTrend{
-			Status:  "baseline",
-			Summary: "Trend tracking needs historical aggregate analysis snapshots; current weaknesses are shown as the baseline.",
-			Items:   items,
-		}
-	}
-
-	previous := map[string]snapshotTopicSignal{}
-	for _, topic := range snapshots[0].WeakTopics {
-		previous[strings.ToLower(canonicalTopicName(topic.Topic))] = topic
-	}
-
-	for _, topic := range current[:min(4, len(current))] {
-		prev, ok := previous[strings.ToLower(canonicalTopicName(topic.Topic))]
-		item := WeaknessTrendItem{
-			Topic:        topic.Topic,
-			CurrentScore: topic.Score,
-			Direction:    "new",
-			Evidence:     "This topic was not present in the latest stored weakness snapshot.",
-		}
-		if ok {
-			item.Direction = "persistent"
-			item.Evidence = "This topic is still present in the latest stored weakness snapshot."
-			if prev.HasScore {
-				previousScore := prev.Score
-				item.PreviousScore = &previousScore
-				switch {
-				case topic.Score >= prev.Score+10:
-					item.Direction = "improving"
-					item.Evidence = fmt.Sprintf("Coverage score moved from %d to %d.", prev.Score, topic.Score)
-				case topic.Score <= prev.Score-10:
-					item.Direction = "worsening"
-					item.Evidence = fmt.Sprintf("Coverage score moved from %d to %d.", prev.Score, topic.Score)
-				}
-			}
-		}
-		items = append(items, item)
-	}
-
-	return WeaknessTrend{
-		Status:  "tracked",
-		Summary: "Current weak topics are compared with the latest stored aggregate analysis snapshot.",
-		Items:   items,
-	}
-}
-
 func buildQuestionQualityAnalysis(recent []analysisRecentProblem, result *ProfileAnalysisResponse) QuestionQualityAnalysis {
 	if len(recent) == 0 {
 		return QuestionQualityAnalysis{
@@ -337,6 +271,10 @@ func classifyQuestionQuality(problem analysisRecentProblem, result *ProfileAnaly
 		return "routine", 45, "Accepted below the recommended band; useful as warmup, but low stretch value."
 	}
 	if problem.Difficulty == nil {
+		normalizedTags := normalizeProblemTags(problem.Tags)
+		if problem.Platform == "codeforces" && len(normalizedTags) > 0 {
+			return "productive", 68, fmt.Sprintf("Codeforces rating is unavailable, but tags such as %s still make the problem useful for topic coverage.", strings.Join(normalizedTags[:min(2, len(normalizedTags))], ", "))
+		}
 		return "low-evidence", 42, "Difficulty is unknown, so the analysis cannot confirm whether this was stretch practice."
 	}
 

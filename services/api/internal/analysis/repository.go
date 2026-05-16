@@ -3,11 +3,15 @@ package analysis
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	profilesync "github.com/anubhavhajela4/kuchbhi/services/api/internal/sync"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -23,7 +27,6 @@ type profileAnalysisData struct {
 	Platforms      []platformAnalysisData
 	Ratings        []analysisRatingEvent
 	RecentProblems []analysisRecentProblem
-	Snapshots      []analysisSnapshot
 }
 
 type platformAnalysisData struct {
@@ -72,17 +75,6 @@ type analysisRecentProblem struct {
 	Tags        []string
 }
 
-type analysisSnapshot struct {
-	CreatedAt  time.Time
-	WeakTopics []snapshotTopicSignal
-}
-
-type snapshotTopicSignal struct {
-	Topic    string
-	Score    int
-	HasScore bool
-}
-
 func (r *Repository) LoadProfileAnalysisData(ctx context.Context, userID string) (*profileAnalysisData, error) {
 	rows, err := r.pool.Query(ctx, `
 		SELECT
@@ -117,7 +109,6 @@ func (r *Repository) LoadProfileAnalysisData(ctx context.Context, userID string)
 		Platforms:      []platformAnalysisData{},
 		Ratings:        []analysisRatingEvent{},
 		RecentProblems: []analysisRecentProblem{},
-		Snapshots:      []analysisSnapshot{},
 	}
 	for rows.Next() {
 		var item platformAnalysisData
@@ -188,13 +179,13 @@ func (r *Repository) LoadProfileAnalysisData(ctx context.Context, userID string)
 	if err != nil {
 		return nil, err
 	}
-	data.RecentProblems = recentProblems
-
-	snapshots, err := r.loadAnalysisSnapshots(ctx, userID, 5)
-	if err != nil {
-		return nil, err
+	if len(recentProblems) == 0 {
+		recentProblems, err = r.loadRecentProblemDetailsFallback(ctx, userID, 25)
+		if err != nil {
+			return nil, err
+		}
 	}
-	data.Snapshots = snapshots
+	data.RecentProblems = recentProblems
 
 	return data, nil
 }
@@ -254,38 +245,222 @@ func (r *Repository) loadRecentProblems(ctx context.Context, userID string, limi
 	return result, nil
 }
 
-func (r *Repository) loadAnalysisSnapshots(ctx context.Context, userID string, limit int) ([]analysisSnapshot, error) {
+func (r *Repository) loadRecentProblemDetailsFallback(ctx context.Context, userID string, limit int) ([]analysisRecentProblem, error) {
 	if limit <= 0 {
-		limit = 5
+		limit = 25
 	}
 
 	rows, err := r.pool.Query(ctx, `
-		SELECT weak_topics, created_at
-		FROM analysis_snapshots
-		WHERE user_id = $1
-		ORDER BY created_at DESC
-		LIMIT $2
-	`, userID, limit)
+		SELECT
+			activity.platform::text,
+			activity.recent_problem_details
+		FROM platform_activity_summaries activity
+		INNER JOIN connected_profiles profiles
+			ON profiles.id = activity.connected_profile_id
+		WHERE activity.user_id = $1
+			AND profiles.user_id = $1
+			AND profiles.status = 'active'
+	`, userID)
 	if err != nil {
-		return nil, fmt.Errorf("load analysis snapshots: %w", err)
+		return nil, fmt.Errorf("load activity recent problem details: %w", err)
 	}
 	defer rows.Close()
 
-	result := []analysisSnapshot{}
+	result := []analysisRecentProblem{}
 	for rows.Next() {
-		var weakTopicsBytes []byte
-		var item analysisSnapshot
-		if err := rows.Scan(&weakTopicsBytes, &item.CreatedAt); err != nil {
-			return nil, fmt.Errorf("scan analysis snapshot: %w", err)
+		var platform string
+		var detailsBytes []byte
+		if err := rows.Scan(&platform, &detailsBytes); err != nil {
+			return nil, fmt.Errorf("scan activity recent problem details: %w", err)
 		}
-		item.WeakTopics = decodeSnapshotTopicSignals(weakTopicsBytes)
-		result = append(result, item)
+
+		var details []profilesync.RecentProblemDetail
+		if err := json.Unmarshal(detailsBytes, &details); err != nil {
+			return nil, fmt.Errorf("decode activity recent problem details for %s: %w", platform, err)
+		}
+
+		for _, detail := range details {
+			problem, ok := recentProblemFromActivityDetail(platform, detail)
+			if !ok {
+				continue
+			}
+			result = append(result, problem)
+		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate analysis snapshots: %w", err)
+		return nil, fmt.Errorf("iterate activity recent problem details: %w", err)
+	}
+
+	if err := r.enrichRecentProblemsFromProblemTable(ctx, result); err != nil {
+		return nil, err
+	}
+
+	sort.Slice(result, func(i, j int) bool {
+		return result[i].SubmittedAt.After(result[j].SubmittedAt)
+	})
+	if len(result) > limit {
+		result = result[:limit]
 	}
 
 	return result, nil
+}
+
+func recentProblemFromActivityDetail(platform string, detail profilesync.RecentProblemDetail) (analysisRecentProblem, bool) {
+	title := strings.TrimSpace(detail.Title)
+	if title == "" {
+		title = strings.TrimSpace(detail.TitleSlug)
+	}
+	submittedAt, err := time.Parse(time.RFC3339, strings.TrimSpace(detail.SubmittedAt))
+	if title == "" || err != nil {
+		return analysisRecentProblem{}, false
+	}
+
+	return analysisRecentProblem{
+		Platform:    platform,
+		Title:       title,
+		ExternalID:  activityDetailExternalID(platform, detail),
+		URL:         activityDetailURL(platform, detail),
+		Verdict:     detail.StatusDisplay,
+		SubmittedAt: submittedAt,
+		Difficulty:  activityDetailDifficulty(platform, detail.Difficulty),
+		Tags:        activityDetailTags(detail.TopicTags),
+	}, true
+}
+
+func (r *Repository) enrichRecentProblemsFromProblemTable(ctx context.Context, problems []analysisRecentProblem) error {
+	if len(problems) == 0 {
+		return nil
+	}
+
+	for i := range problems {
+		if strings.TrimSpace(problems[i].ExternalID) == "" {
+			continue
+		}
+
+		var title string
+		var url string
+		var difficulty *int
+		var tags []string
+		err := r.pool.QueryRow(ctx, `
+			SELECT
+				COALESCE(title, ''),
+				COALESCE(url, ''),
+				difficulty,
+				COALESCE(tags, '{}'::text[])
+			FROM problems
+			WHERE platform = $1
+				AND external_id = $2
+		`, problems[i].Platform, problems[i].ExternalID).Scan(&title, &url, &difficulty, &tags)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				continue
+			}
+			return fmt.Errorf("enrich recent problem %s/%s: %w", problems[i].Platform, problems[i].ExternalID, err)
+		}
+
+		if strings.TrimSpace(title) != "" {
+			problems[i].Title = title
+		}
+		if strings.TrimSpace(url) != "" {
+			problems[i].URL = url
+		}
+		if problems[i].Difficulty == nil && difficulty != nil {
+			problems[i].Difficulty = difficulty
+		}
+		if len(problems[i].Tags) == 0 && len(tags) > 0 {
+			problems[i].Tags = tags
+		}
+	}
+
+	return nil
+}
+
+func activityDetailExternalID(platform string, detail profilesync.RecentProblemDetail) string {
+	slug := strings.TrimSpace(detail.TitleSlug)
+	if slug != "" {
+		return slug
+	}
+	return strings.TrimSpace(detail.Title)
+}
+
+func activityDetailURL(platform string, detail profilesync.RecentProblemDetail) string {
+	slug := strings.TrimSpace(detail.TitleSlug)
+	if slug == "" {
+		return ""
+	}
+
+	switch platform {
+	case "leetcode":
+		return "https://leetcode.com/problems/" + slug + "/"
+	case "codeforces":
+		parts := strings.SplitN(slug, ":", 2)
+		if len(parts) != 2 || strings.TrimSpace(parts[0]) == "" || strings.TrimSpace(parts[1]) == "" {
+			return ""
+		}
+		return fmt.Sprintf("https://codeforces.com/problemset/problem/%s/%s", strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1]))
+	case "codechef":
+		return "https://www.codechef.com/problems/" + strings.ToUpper(slug)
+	default:
+		return ""
+	}
+}
+
+func activityDetailDifficulty(platform string, difficulty string) *int {
+	normalized := strings.TrimSpace(difficulty)
+	if normalized == "" || strings.EqualFold(normalized, "unknown") {
+		return nil
+	}
+
+	if value, err := strconv.Atoi(normalized); err == nil && value > 0 {
+		return &value
+	}
+
+	var value int
+	switch platform {
+	case "leetcode":
+		switch strings.ToLower(normalized) {
+		case "easy":
+			value = 1
+		case "medium":
+			value = 2
+		case "hard":
+			value = 3
+		}
+	case "codeforces":
+		switch normalized {
+		case "<=1200":
+			value = 1200
+		case "1201-1800":
+			value = 1500
+		case ">1800":
+			value = 1900
+		}
+	case "codechef":
+		switch strings.ToLower(normalized) {
+		case "easy":
+			value = 1000
+		case "medium":
+			value = 1500
+		case "hard":
+			value = 2000
+		}
+	}
+	if value <= 0 {
+		return nil
+	}
+	return &value
+}
+
+func activityDetailTags(tags []string) []string {
+	result := []string{}
+	for _, tag := range tags {
+		tag = strings.TrimSpace(tag)
+		if tag == "" {
+			continue
+		}
+		result = append(result, tag)
+	}
+	return result
 }
 
 func decodeAnalysisTopicStats(payload []byte) []analysisTopicStat {
@@ -337,35 +512,6 @@ func decodeActivityWindow(payload []byte) profilesync.ActivityWindow {
 	var decoded profilesync.ActivityWindow
 	_ = json.Unmarshal(payload, &decoded)
 	return decoded
-}
-
-func decodeSnapshotTopicSignals(payload []byte) []snapshotTopicSignal {
-	var names []string
-	if err := json.Unmarshal(payload, &names); err == nil {
-		result := make([]snapshotTopicSignal, 0, len(names))
-		for _, name := range names {
-			name = strings.TrimSpace(name)
-			if name == "" {
-				continue
-			}
-			result = append(result, snapshotTopicSignal{Topic: name})
-		}
-		return result
-	}
-
-	var details []TopicSignalDetail
-	if err := json.Unmarshal(payload, &details); err == nil {
-		result := make([]snapshotTopicSignal, 0, len(details))
-		for _, detail := range details {
-			if strings.TrimSpace(detail.Topic) == "" {
-				continue
-			}
-			result = append(result, snapshotTopicSignal{Topic: detail.Topic, Score: detail.Score, HasScore: true})
-		}
-		return result
-	}
-
-	return []snapshotTopicSignal{}
 }
 
 func firstJSONInt(values map[string]json.RawMessage, keys ...string) *int {
