@@ -88,6 +88,7 @@ func NewRouter(deps Dependencies) http.Handler {
 		r.Patch("/profiles/leetcode", handleUpdateLeetCodeProfile(deps))
 		r.Delete("/profiles/leetcode", handleDeleteLeetCodeProfile(deps))
 		r.Post("/profiles/leetcode/sync", handleSyncLeetCodeProfile(deps))
+		r.Get("/analysis/profile", handleProfileAnalysis(deps))
 		r.Get("/analysis/codeforces/tags", handleCodeforcesTags(deps))
 		r.Get("/analysis/codeforces/solved-problems", handleCodeforcesSolvedProblems(deps))
 		r.Get("/analysis/codeforces/summary", handleCodeforcesSummary(deps))

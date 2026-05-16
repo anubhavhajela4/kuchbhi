@@ -18,7 +18,20 @@ func LoadEnv() error {
 
 	for _, path := range candidates {
 		if _, err := os.Stat(path); err == nil {
-			return godotenv.Load(path)
+			values, err := godotenv.Read(path)
+			if err != nil {
+				return err
+			}
+
+			for key, value := range values {
+				if current, exists := os.LookupEnv(key); !exists || current == "" {
+					if err := os.Setenv(key, value); err != nil {
+						return err
+					}
+				}
+			}
+
+			return nil
 		}
 	}
 

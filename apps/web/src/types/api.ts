@@ -123,3 +123,333 @@ export type DashboardResponse = {
   topicRadar: TopicRadarPoint[];
   coachInsight: CoachInsight;
 };
+
+export type ProfileAnalysisResponse = {
+  generatedAt: string;
+  mode: "all" | Platform;
+  focus: string;
+  coverage: AnalysisCoverage;
+  overview: AnalysisOverview;
+  platformBreakdown: PlatformAnalysis[];
+  topicAnalysis: AnalysisTopicAnalysis;
+  difficultyAnalysis: DifficultyAnalysis;
+  consistency: ConsistencyAnalysis;
+  ratingAnalysis: RatingAnalysis;
+  velocity: VelocityAnalysis;
+  growth: GrowthAnalysis;
+  modeFocus: ModeFocusAnalysis;
+  benchmark: BenchmarkAnalysis;
+  evidence: EvidenceAnalysis;
+  splitComparison: SplitComparison;
+  questionQuality: QuestionQualityAnalysis;
+  profileNarrative: ProfileNarrative;
+  flexCard: FlexCard;
+  skillScores: SkillScore[];
+  recommendations: AnalysisRecommendation[];
+  aiInsights: AIInsight[];
+};
+
+export type AnalysisCoverage = {
+  connectedPlatforms: string[];
+  includedPlatforms: string[];
+  missingData: string[];
+  dataConfidence: "high" | "medium" | "low";
+};
+
+export type AnalysisOverview = {
+  totalSolved: number;
+  totalSubmissions30: number;
+  accepted30: number;
+  acceptanceRate30: number;
+  solveVelocity30: number;
+  submissionVelocity: number;
+  activeDays30: number;
+  strongTopicCount: number;
+  weakTopicCount: number;
+  recommendedBand: string;
+};
+
+export type PlatformAnalysis = {
+  platform: Platform;
+  handle: string;
+  status: ConnectedProfile["status"];
+  dataConfidence: ConnectedProfile["dataConfidence"];
+  lastSyncedAt: string | null;
+  totalSolved: number;
+  easySolved: number;
+  mediumSolved: number;
+  hardSolved: number;
+  accepted30: number;
+  submissions30: number;
+  activeDays30: number;
+  acceptanceRate30: number;
+  acceptedPerActiveDay: number;
+  submissionsPerActiveDay: number;
+  mediumHardShare: number;
+  topicDiversity: number;
+  currentRating?: number | null;
+  maxRating?: number | null;
+  ratingChange90: number;
+  avatarUrl: string;
+  topTopics: TopicScore[];
+  difficultyMix: Record<string, number>;
+  dataNotes: string[];
+};
+
+export type TopicScore = {
+  name: string;
+  solved: number;
+};
+
+export type AnalysisTopicAnalysis = {
+  strong: TopicSignalDetail[];
+  weak: TopicSignalDetail[];
+  gaps: TopicSignalDetail[];
+};
+
+export type TopicSignalDetail = {
+  topic: string;
+  score: number;
+  solved: number;
+  expectedSolved: number;
+  coveragePercent: number;
+  status: string;
+  importance: string;
+  platforms: string[];
+  reason: string;
+};
+
+export type VelocityAnalysis = {
+  score: number;
+  label: string;
+  acceptedPerActiveDay30: number;
+  submissionsPerActiveDay: number;
+  activeDayRate30: number;
+  reason: string;
+};
+
+export type GrowthAnalysis = {
+  score: number;
+  label: string;
+  ratingChange90: number;
+  currentRating?: number | null;
+  maxRating?: number | null;
+  reason: string;
+};
+
+export type SkillScore = {
+  name: string;
+  score: number;
+  value: string;
+  detail: string;
+};
+
+export type ModeFocusAnalysis = {
+  mode: "all" | Platform | string;
+  score: number;
+  stats: ModeFocusStat[];
+  weights: ModeFocusWeight[];
+  checklist: ModeFocusChecklistItem[];
+};
+
+export type ModeFocusStat = {
+  id: string;
+  value: string;
+  number: number;
+  context: string;
+};
+
+export type ModeFocusWeight = {
+  id: string;
+  weight: number;
+  context: string;
+};
+
+export type ModeFocusChecklistItem = {
+  id: string;
+  label: string;
+  solved: number;
+  expected: number;
+  state: string;
+  weight: number;
+};
+
+export type DifficultyAnalysis = {
+  easySolved: number;
+  mediumSolved: number;
+  hardSolved: number;
+  unknownSolved: number;
+  recommendedBand: string;
+  reason: string;
+};
+
+export type ConsistencyAnalysis = {
+  score: number;
+  activeDays30: number;
+  accepted30: number;
+  currentStreakDays: number;
+  label: string;
+  reason: string;
+};
+
+export type RatingAnalysis = {
+  primaryPlatform: string;
+  currentRating?: number | null;
+  maxRating?: number | null;
+  change90Days: number;
+  momentum: string;
+  byPlatform: PlatformRatingSignal[];
+};
+
+export type PlatformRatingSignal = {
+  platform: Platform;
+  currentRating?: number | null;
+  maxRating?: number | null;
+  change90Days: number;
+  contestCount: number;
+};
+
+export type BenchmarkAnalysis = {
+  mode: "all" | Platform;
+  levelLabel: string;
+  basis: string;
+  explanation: string;
+  coreCoverage: number;
+  topics: TopicBenchmark[];
+};
+
+export type TopicBenchmark = {
+  topic: string;
+  expectedSolved: number;
+  actualSolved: number;
+  coveragePercent: number;
+  status: string;
+  importance: string;
+  reason: string;
+};
+
+export type EvidenceAnalysis = {
+  focusTopic: string;
+  items: TopicEvidence[];
+};
+
+export type TopicEvidence = {
+  topic: string;
+  expectedSolved: number;
+  actualSolved: number;
+  coveragePercent: number;
+  status: string;
+  reason: string;
+  recentProblems: EvidenceProblem[];
+};
+
+export type EvidenceProblem = {
+  platform: Platform;
+  title: string;
+  verdict: string;
+  difficulty: string;
+  rating?: number | null;
+  submittedAt: string;
+  url: string;
+  tags: string[];
+};
+
+export type SplitComparison = {
+  leetcode: PlatformFocusComparison;
+  codeforces: PlatformFocusComparison;
+  overlap: SplitOverlap[];
+};
+
+export type PlatformFocusComparison = {
+  available: boolean;
+  summary: string;
+  strengths: string[];
+  weaknesses: string[];
+};
+
+export type SplitOverlap = {
+  topic: string;
+  leetcodeSolved: number;
+  codeforcesSolved: number;
+  signal: string;
+};
+
+export type QuestionQualityAnalysis = {
+  label: string;
+  score: number;
+  summary: string;
+  items: QuestionQualityItem[];
+};
+
+export type QuestionQualityItem = {
+  platform: Platform;
+  title: string;
+  verdict: string;
+  difficulty: string;
+  rating?: number | null;
+  submittedAt: string;
+  quality: string;
+  reason: string;
+  url: string;
+  tags: string[];
+};
+
+export type ProfileNarrative = {
+  strengths: ProfileNarrativeItem[];
+  weaknesses: ProfileNarrativeItem[];
+  behaviorPatterns: ProfileNarrativeItem[];
+  source: "deterministic" | "ai" | string;
+};
+
+export type ProfileNarrativeItem = {
+  title: string;
+  detail: string;
+  evidence: string;
+  confidence: number;
+};
+
+export type FlexCard = {
+  title: string;
+  trait: string;
+  tagline: string;
+  handle: string;
+  primaryPlatform: string;
+  photoUrl: string;
+  photoSource: string;
+  photoAlt: string;
+  accentColor: string;
+  overallScore: number;
+  rankLabel: string;
+  metrics: FlexCardMetric[];
+  badges: string[];
+  signatureStats: FlexCardStat[];
+  source: "deterministic" | "ai-polished" | string;
+};
+
+export type FlexCardMetric = {
+  name: string;
+  score: number;
+  label: string;
+  detail: string;
+};
+
+export type FlexCardStat = {
+  label: string;
+  value: string;
+};
+
+export type AnalysisRecommendation = {
+  id: string;
+  priority: "high" | "medium" | "low";
+  title: string;
+  reason: string;
+  actions: string[];
+  confidence: number;
+};
+
+export type AIInsight = {
+  title: string;
+  insight: string;
+  evidence: string;
+  confidence: number;
+};

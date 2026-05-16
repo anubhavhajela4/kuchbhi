@@ -72,7 +72,11 @@ func main() {
 	dashboardRepository := dashboard.NewRepository(dbPool)
 	dashboardService := dashboard.NewService(dashboardRepository, profileService)
 	analysisRepository := analysis.NewRepository(dbPool)
-	analysisService := analysis.NewService(analysisRepository)
+	var coachProvider analysis.CoachProvider
+	if cfg.OpenRouterAPIKey != "" {
+		coachProvider = analysis.NewOpenRouterCoachProvider(cfg.OpenRouterAPIKey, cfg.AIModel, nil)
+	}
+	analysisService := analysis.NewService(analysisRepository, coachProvider).WithLogger(logger)
 
 	leetcodeClient := leetcode.NewClient(nil)
 	codeforcesClient := codeforces.NewClient(nil)

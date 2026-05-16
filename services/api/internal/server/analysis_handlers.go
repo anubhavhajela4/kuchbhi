@@ -9,6 +9,24 @@ import (
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/auth"
 )
 
+func handleProfileAnalysis(deps Dependencies) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if deps.Analysis == nil {
+			respondError(w, http.StatusInternalServerError, "analysis service is not configured")
+			return
+		}
+
+		userID, _ := auth.UserIDFromContext(r.Context())
+		result, err := deps.Analysis.GetProfileAnalysis(r.Context(), userID, r.URL.Query().Get("platform"))
+		if err != nil {
+			respondError(w, http.StatusInternalServerError, "failed to load profile analysis")
+			return
+		}
+
+		respondJSON(w, http.StatusOK, result)
+	}
+}
+
 func handleCodeforcesTags(deps Dependencies) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if deps.Analysis == nil {
