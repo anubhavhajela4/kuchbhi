@@ -200,7 +200,7 @@ func (s *Service) applyAICoach(ctx context.Context, result *ProfileAnalysisRespo
 		return
 	}
 
-	coachCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	coachCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 
 	coach, err := s.coach.GenerateCoach(coachCtx, result)
@@ -308,7 +308,7 @@ func (s *Service) logAICoachFailure(err error) {
 }
 
 func isSoftAICoachError(err error) bool {
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(err, context.Canceled) {
 		return true
 	}
 	message := err.Error()

@@ -398,6 +398,18 @@ func TestOpenRouterCoachProviderModelOrderDeduplicatesFallbacks(t *testing.T) {
 	}
 }
 
+func TestOpenRouterCoachProviderPrioritizesStableFallbacksBeforeAuto(t *testing.T) {
+	provider := NewOpenRouterCoachProvider("test-key", "openrouter/auto:free", nil)
+	models := provider.coachModelOrder()
+
+	if len(models) != 3 {
+		t.Fatalf("expected two stable models plus auto fallback, got %#v", models)
+	}
+	if models[0] != "deepseek/deepseek-v4-flash:free" || models[1] != "openai/gpt-oss-20b:free" || models[2] != "openrouter/auto:free" {
+		t.Fatalf("unexpected model order for auto: %#v", models)
+	}
+}
+
 func TestApplyAICoachDoesNotOverwritePersistedFlexCard(t *testing.T) {
 	result := &ProfileAnalysisResponse{
 		FlexCard: FlexCard{
@@ -441,6 +453,9 @@ func TestSoftAICoachErrorsDoNotReplaceDeterministicSignals(t *testing.T) {
 	}
 	if !isSoftAICoachError(context.Canceled) {
 		t.Fatal("expected context cancellation to be classified as soft AI coach error")
+	}
+	if isSoftAICoachError(context.DeadlineExceeded) {
+		t.Fatal("expected deadline exceeded to be logged as an AI availability failure")
 	}
 }
 

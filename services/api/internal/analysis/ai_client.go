@@ -86,11 +86,28 @@ func (provider *OpenRouterCoachProvider) coachModelOrder() []string {
 		models = append(models, model)
 	}
 
+	if isOpenRouterAutoModel(provider.model) {
+		for _, model := range openRouterFallbackCoachModels {
+			add(model)
+		}
+		add(provider.model)
+		return models
+	}
+
 	add(provider.model)
 	for _, model := range openRouterFallbackCoachModels {
 		add(model)
 	}
 	return models
+}
+
+func isOpenRouterAutoModel(model string) bool {
+	switch strings.ToLower(strings.TrimSpace(model)) {
+	case "openrouter/auto", "openrouter/auto:free":
+		return true
+	default:
+		return false
+	}
 }
 
 func (provider *OpenRouterCoachProvider) generateCoachWithModel(ctx context.Context, model string, payload []byte) (AICoachResponse, error) {
