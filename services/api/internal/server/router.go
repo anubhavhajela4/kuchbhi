@@ -14,6 +14,7 @@ import (
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/analysis"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/auth"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/config"
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/comparison"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/dashboard"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/profiles"
 	profilesync "github.com/anubhavhajela4/kuchbhi/services/api/internal/sync"
@@ -26,6 +27,7 @@ type Dependencies struct {
 	Admin           *admin.Service
 	AdminToken      string
 	Analysis        *analysis.Service
+	Comparison      *comparison.Handler
 	Logger          *slog.Logger
 	Config          config.Config
 	AuthMiddleware  *auth.Middleware
@@ -92,6 +94,7 @@ func NewRouter(deps Dependencies) http.Handler {
 		r.Get("/analysis/codeforces/tags", handleCodeforcesTags(deps))
 		r.Get("/analysis/codeforces/solved-problems", handleCodeforcesSolvedProblems(deps))
 		r.Get("/analysis/codeforces/summary", handleCodeforcesSummary(deps))
+		r.Get("/compare", deps.Comparison.Compare)
 	})
 
 	r.Get("/admin", handleAdminPage())

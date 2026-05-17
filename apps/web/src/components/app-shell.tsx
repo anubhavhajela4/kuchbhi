@@ -20,6 +20,9 @@ export function AppShell({ children }: AppShellProps) {
             <Link href="/analysis" className="hover:text-primary">
               Analysis
             </Link>
+            <Link href="/compare" className="hover:text-primary flex items-center gap-1">
+              Compare
+            </Link>
             <Link href="/study-plan" className="hover:text-primary">
               Study Plan
             </Link>
