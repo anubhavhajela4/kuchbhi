@@ -1,6 +1,6 @@
 "use client";
 
-import { Swords, Zap, Award, Flame, Star, Lightbulb, MessageSquare } from "lucide-react";
+import { Swords, Zap, Award, Flame, Star, Lightbulb, MessageSquare, Crown } from "lucide-react";
 import { ComparisonResponse } from "@/types/comparison";
 import { ComparisonRadarChart } from "./radar-chart";
 import { cn } from "@/lib/utils";
@@ -51,13 +51,22 @@ export function ComparisonView({ data }: ComparisonViewProps) {
       
       {/* Winner Banner / Battle Result */}
       <section className="relative overflow-hidden rounded-xl border border-primary/20 bg-gradient-to-r from-primary/5 via-[#0e0e0e]/90 to-secondary/5 p-6 md:p-8 backdrop-blur-xl">
+        <div className="absolute top-3 right-4 flex items-center gap-1.5 px-3 py-1 bg-primary/10 border border-primary/20 rounded-full z-20">
+          <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
+          <span className="font-mono text-[9px] font-bold text-primary tracking-widest uppercase">AI SCOUTING ENGINE ENABLED</span>
+        </div>
         <div className="flex flex-col md:flex-row items-center justify-around gap-8 relative z-10">
           
           {/* Challenger A */}
           <div className={cn(
-            "text-center space-y-3 p-6 rounded-xl bg-[#0a0a0a]/40 border backdrop-blur-md transition-all duration-300 w-full md:w-64",
+            "text-center space-y-3 p-6 rounded-xl bg-[#0a0a0a]/40 border backdrop-blur-md transition-all duration-300 w-full md:w-64 relative",
             isWinnerA ? "border-primary shadow-[0_0_30px_rgba(173,198,255,0.2)] scale-[1.03]" : "border-white/5 opacity-60"
           )}>
+            {isWinnerA && (
+              <div className="absolute -top-3 -right-3 w-8 h-8 rounded-full bg-gradient-to-br from-yellow-400 to-amber-500 flex items-center justify-center border border-yellow-300 shadow-[0_0_15px_rgba(251,191,36,0.6)] animate-bounce">
+                <Crown className="w-4 h-4 text-black font-bold fill-yellow-950" />
+              </div>
+            )}
             <div className={cn(
               "w-20 h-20 mx-auto rounded-full overflow-hidden border-2 flex items-center justify-center font-display font-bold text-2xl bg-gradient-to-br",
               isWinnerA ? "border-primary from-primary/30 to-primary/5 text-primary" : "border-white/10 from-white/10 to-transparent text-white/40"
@@ -92,13 +101,29 @@ export function ComparisonView({ data }: ComparisonViewProps) {
               <div className="h-full bg-primary transition-all duration-500" style={{ width: `${progressA}%` }}></div>
               <div className="h-full bg-secondary transition-all duration-500" style={{ width: `${progressB}%` }}></div>
             </div>
+
+            {data.winnerHighlights && !isTie && (
+              <div className="mt-4 p-3 bg-tertiary/10 border border-tertiary/20 rounded-lg text-center backdrop-blur-md animate-in fade-in slide-in-from-top-4 duration-500">
+                <p className="text-[9px] font-mono font-bold text-tertiary tracking-widest uppercase mb-1 flex items-center justify-center gap-1">
+                  <Crown className="w-3.5 h-3.5 text-yellow-400 fill-yellow-400 shrink-0" /> CHAMPION INTEL
+                </p>
+                <p className="text-[11px] text-white/80 leading-relaxed italic">
+                  {data.winnerHighlights}
+                </p>
+              </div>
+            )}
           </div>
 
           {/* Challenger B */}
           <div className={cn(
-            "text-center space-y-3 p-6 rounded-xl bg-[#0a0a0a]/40 border backdrop-blur-md transition-all duration-300 w-full md:w-64",
+            "text-center space-y-3 p-6 rounded-xl bg-[#0a0a0a]/40 border backdrop-blur-md transition-all duration-300 w-full md:w-64 relative",
             isWinnerB ? "border-secondary shadow-[0_0_30px_rgba(221,183,255,0.2)] scale-[1.03]" : "border-white/5 opacity-60"
           )}>
+            {isWinnerB && (
+              <div className="absolute -top-3 -left-3 w-8 h-8 rounded-full bg-gradient-to-br from-yellow-400 to-amber-500 flex items-center justify-center border border-yellow-300 shadow-[0_0_15px_rgba(251,191,36,0.6)] animate-bounce">
+                <Crown className="w-4 h-4 text-black font-bold fill-yellow-950" />
+              </div>
+            )}
             <div className={cn(
               "w-20 h-20 mx-auto rounded-full overflow-hidden border-2 flex items-center justify-center font-display font-bold text-2xl bg-gradient-to-br",
               isWinnerB ? "border-secondary from-secondary/30 to-secondary/5 text-secondary" : "border-white/10 from-white/10 to-transparent text-white/40"
@@ -191,7 +216,14 @@ export function ComparisonView({ data }: ComparisonViewProps) {
 
                   return (
                     <tr key={i} className="hover:bg-white/5 transition-colors border-b border-white/5 last:border-b-0">
-                      <td className="px-4 py-3 text-white/80 font-medium">{metric.metricName}</td>
+                      <td className="px-4 py-3">
+                        <div className="text-white/90 font-semibold">{metric.metricName}</div>
+                        {metric.explanation && (
+                          <p className="text-[10px] text-muted-foreground mt-0.5 max-w-sm md:max-w-md leading-relaxed">
+                            {metric.explanation}
+                          </p>
+                        )}
+                      </td>
                       <td className={cn(
                         "px-4 py-3 text-center font-mono font-semibold",
                         isA ? "text-primary" : "text-white/40"
@@ -393,6 +425,23 @@ export function ComparisonView({ data }: ComparisonViewProps) {
                 </div>
               </div>
             ))}
+          </div>
+        </section>
+      )}
+
+      {/* AI Scouting Narrative Report */}
+      {data.narrative && (
+        <section className="bg-gradient-to-br from-[#0e0e0e]/95 via-[#0c0c0c]/95 to-[#131313]/90 border border-primary/20 rounded-xl p-6 shadow-2xl relative overflow-hidden">
+          <div className="absolute top-0 left-0 w-full h-[2px] bg-gradient-to-r from-primary via-tertiary to-secondary" />
+          <h3 className="text-xs font-mono font-bold tracking-wider text-white flex items-center gap-2 mb-4 uppercase">
+            <Swords className="w-4 h-4 text-primary animate-pulse" /> TACTICAL MATCHUP STRENGTHS & WEAKNESSES REPORT
+          </h3>
+          <p className="text-xs md:text-sm text-white/80 leading-relaxed max-w-4xl">
+            {data.narrative}
+          </p>
+          <div className="mt-4 flex items-center gap-2 text-[10px] font-mono text-muted-foreground">
+            <span className="w-2 h-2 rounded-full bg-tertiary animate-pulse"></span>
+            <span>SCENARIO METRIC MATCHUPS GENERATED AND REVIEWED BY DEEP AI ANALYSIS</span>
           </div>
         </section>
       )}

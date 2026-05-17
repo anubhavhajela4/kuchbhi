@@ -133,7 +133,8 @@ Required JSON format:
     "learningDepth": { "userA": 30, "userB": 15 },
     "growth": { "userA": 10, "userB": 15 }
   },
-  "narrative": "Esports Scout Report: A 2-3 sentence battle narrative summarizing the overall comparison, outlining distinct competitor archetypes (e.g. specialized giant-killer vs high-efficiency speedster), highlighting strengths/weaknesses, and declaring the ultimate winner."
+  "narrative": "Detailed Battle Scouting Analysis: A comprehensive, highly detailed paragraph evaluating the tactical strengths and weaknesses of both competitors. Critically outline where each user excels (e.g., speed-solving easy problems, clutch capacity on hard contests, active streak consistency, high efficiency) and where they show vulnerability (e.g., lower acceptance rates, drop in streak regularity, lack of medium/hard breadth). Declare a definitive scouting outcome and justify the overall winner.",
+  "winnerHighlights": "A concise 1-2 sentence paragraph stating the absolute best aspects of the winner's performance and why they dominated (e.g., superior contest ratings, highly versatile DSA depth)."
 }
 
 Rules:

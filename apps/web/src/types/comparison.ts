@@ -44,4 +44,6 @@ export interface ComparisonResponse {
   metricComparisons: MetricComparison[];
   totalScore: TotalScore;
   aiInsights: AIInsight[];
+  narrative?: string;
+  winnerHighlights?: string;
 }

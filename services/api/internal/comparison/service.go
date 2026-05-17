@@ -96,6 +96,8 @@ func (s *Service) CompareProfiles(ctx context.Context, userAId, userBId, userANa
 			resp.MetricComparisons = aiResp.MetricComparisons
 			resp.CategoryScores = aiResp.CategoryScores
 			resp.AIInsights = aiResp.Insights
+			resp.Narrative = aiResp.Narrative
+			resp.WinnerHighlights = aiResp.WinnerHighlights
 			hasAIResult = true
 		}
 	}
@@ -223,6 +225,8 @@ func (s *Service) CompareProfiles(ctx context.Context, userAId, userBId, userANa
 		versatilityA := calcVersatility(metricsA.EasySolved, metricsA.MediumSolved, metricsA.HardSolved, metricsA.TotalSolved)
 		versatilityB := calcVersatility(metricsB.EasySolved, metricsB.MediumSolved, metricsB.HardSolved, metricsB.TotalSolved)
 		addMetric("Versatility Score", versatilityA, versatilityB, formatPct, 15, "LearningDepth", "Examines the breadth and balance of topics.")
+		resp.Narrative = "Calculated using deterministic scouting algorithms."
+		resp.WinnerHighlights = "Analysis derived from static historical metric ratios."
 	}
 
 	// Always append the raw helper metrics to the comparison slice with PointsAwarded = 0.

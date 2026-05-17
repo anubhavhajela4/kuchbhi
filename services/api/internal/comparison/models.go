@@ -8,6 +8,8 @@ type ComparisonResponse struct {
 	MetricComparisons []MetricComparison `json:"metricComparisons"`
 	TotalScore        TotalScore         `json:"totalScore"`
 	AIInsights        []AIInsight        `json:"aiInsights"`
+	Narrative         string             `json:"narrative"`
+	WinnerHighlights  string             `json:"winnerHighlights"`
 }
 
 type CategoryScores struct {
@@ -53,4 +55,5 @@ type AIComparisonResponse struct {
 	MetricComparisons []MetricComparison `json:"metricComparisons"`
 	CategoryScores    CategoryScores     `json:"categoryScores"`
 	Narrative         string             `json:"narrative"`
+	WinnerHighlights  string             `json:"winnerHighlights"`
 }
