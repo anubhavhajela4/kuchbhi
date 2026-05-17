@@ -57,7 +57,17 @@ export function ComparisonRadarChart({ userA, userB, scores }: ComparisonRadarCh
     },
   ];
 
-  const CustomTooltip = ({ active, payload }: any) => {
+  interface TooltipPayloadItem {
+    value: number;
+    name: string;
+    payload: {
+      subject: string;
+      A: number;
+      B: number;
+    };
+  }
+
+  const CustomTooltip = ({ active, payload }: { active?: boolean; payload?: TooltipPayloadItem[] }) => {
     if (active && payload && payload.length) {
       return (
         <div className="bg-[#0e0e0e]/95 border border-white/5 rounded-xl p-4 shadow-xl backdrop-blur-md">

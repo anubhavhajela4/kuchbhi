@@ -1,6 +1,6 @@
 "use client";
 
-import { Trophy, Swords, Zap, Award, Flame, Star, Lightbulb, MessageSquare } from "lucide-react";
+import { Swords, Zap, Award, Flame, Star, Lightbulb, MessageSquare } from "lucide-react";
 import { ComparisonResponse } from "@/types/comparison";
 import { ComparisonRadarChart } from "./radar-chart";
 import { cn } from "@/lib/utils";
@@ -35,7 +35,6 @@ export function ComparisonView({ data }: ComparisonViewProps) {
   const hard = getMetricValues("Hard Solved");
   const acceptance = getMetricValues("Acceptance Rate");
   const activeDays = getMetricValues("Active Days");
-  const streak = getMetricValues("Streak");
 
   // Calculate battle margin/progress bar
   const scoreA = data.totalScore.userA || 0;

@@ -19,8 +19,9 @@ export default function ComparePage() {
     try {
       const result = await apiGet<ComparisonResponse>(`/compare?userA=${encodeURIComponent(userA)}&userB=${encodeURIComponent(userB)}&platform=${encodeURIComponent(platform)}`);
       setData(result);
-    } catch (err: any) {
-      setError(err.message || "An error occurred while fetching comparison data.");
+    } catch (err: unknown) {
+      const errorMessage = err instanceof Error ? err.message : "An error occurred while fetching comparison data.";
+      setError(errorMessage);
     } finally {
       setIsLoading(false);
     }

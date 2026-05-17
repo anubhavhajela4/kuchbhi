@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Search, Swords, Trophy } from "lucide-react";
+import { Swords, Trophy } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 interface ComparisonSearchBarProps {
