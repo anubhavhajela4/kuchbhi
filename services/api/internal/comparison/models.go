@@ -25,14 +25,14 @@ type UserScores struct {
 }
 
 type MetricComparison struct {
-	MetricName    string      `json:"metricName"`
-	UserAValue    interface{} `json:"userAValue"`
-	UserBValue    interface{} `json:"userBValue"`
+	MetricName     string      `json:"metricName"`
+	UserAValue     interface{} `json:"userAValue"`
+	UserBValue     interface{} `json:"userBValue"`
 	UserAFormatted string      `json:"userAFormatted"`
 	UserBFormatted string      `json:"userBFormatted"`
-	Winner        string      `json:"winner"` // "A", "B", or "Tie"
-	PointsAwarded int         `json:"pointsAwarded"`
-	Explanation   string      `json:"explanation,omitempty"`
+	Winner         string      `json:"winner"` // "A", "B", or "Tie"
+	PointsAwarded  int         `json:"pointsAwarded"`
+	Explanation    string      `json:"explanation,omitempty"`
 }
 
 type TotalScore struct {
@@ -49,7 +49,8 @@ type AIInsight struct {
 }
 
 type AIComparisonResponse struct {
-	Insights          []AIInsight          `json:"insights"`
-	MetricExplanations map[string]string   `json:"metricExplanations"`
-	Narrative         string               `json:"narrative"`
+	Insights          []AIInsight        `json:"insights"`
+	MetricComparisons []MetricComparison `json:"metricComparisons"`
+	CategoryScores    CategoryScores     `json:"categoryScores"`
+	Narrative         string             `json:"narrative"`
 }

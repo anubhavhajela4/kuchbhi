@@ -34,48 +34,111 @@ func NewAICoachProvider(apiKey string, model string, client *http.Client) *AICoa
 	}
 }
 
-func (provider *AICoachProvider) GenerateComparisonInsights(ctx context.Context, comp *ComparisonResponse) (*AIComparisonResponse, error) {
+type rawComparisonPayload struct {
+	UserA    string           `json:"userA"`
+	UserB    string           `json:"userB"`
+	Platform string           `json:"platform"`
+	MetricsA extractedMetrics `json:"metricsA"`
+	MetricsB extractedMetrics `json:"metricsB"`
+}
+
+func (provider *AICoachProvider) GenerateComparisonInsights(
+	ctx context.Context,
+	userA, userB, platform string,
+	metricsA, metricsB extractedMetrics,
+) (*AIComparisonResponse, error) {
 	if provider == nil || provider.apiKey == "" {
 		return nil, fmt.Errorf("openrouter api key is not configured")
 	}
 
-	payload, err := json.Marshal(comp)
+	payloadRaw := rawComparisonPayload{
+		UserA:    userA,
+		UserB:    userB,
+		Platform: platform,
+		MetricsA: metricsA,
+		MetricsB: metricsB,
+	}
+
+	payload, err := json.Marshal(payloadRaw)
 	if err != nil {
-		return nil, fmt.Errorf("marshal comparison payload: %w", err)
+		return nil, fmt.Errorf("marshal raw comparison payload: %w", err)
 	}
 
 	requestBody, err := json.Marshal(map[string]interface{}{
 		"model":           provider.model,
-		"temperature":     0.3,
-		"max_tokens":      1500,
+		"temperature":     0.2,
+		"max_tokens":      2000,
 		"response_format": map[string]string{"type": "json_object"},
 		"messages": []map[string]string{
 			{
 				"role": "system",
-				"content": `You are an expert competitive programming and DSA coach.
-Your task is to analyze a head-to-head comparison between two programmers (User A and User B) based on the provided JSON payload.
-You must return valid JSON only. Do not use markdown blocks.
+				"content": `You are an expert competitive programming scout and DSA coach.
+Your task is to write a highly analytical, esports-style player scouting report comparing two programmers (User A and User B) based on their raw coding metrics.
+You must return valid JSON only. Do NOT wrap inside markdown. Do NOT use backticks. Do NOT hallucinate. Only analyze actual provided figures.
+
+Analyze their performance and compute the following 7 derived comparison metrics:
+1. "Problem Quality Score" (Reward solving difficult problems rather than farming easy ones. Weight: max 30 points)
+2. "Contest Power" (Measure actual competitive strength using ratings, participation, etc. Weight: max 30 points)
+3. "Efficiency Index" (Distinguish clean problem solving from brute force attempts using acceptance rate. Weight: max 20 points)
+4. "Growth Momentum" (Analyze recent improvement trend: Output 'Rising', 'Stable', or 'Declining'. Weight: max 15 points)
+5. "Clutch Factor" (Measure ability to outperform expected skill level, e.g. solving harder problems above rating. Weight: max 20 points)
+6. "Consistency Index" (Measure regularity, active days distribution over streaks. Weight: max 25 points)
+7. "Versatility Score" (Analyze breadth of skills across levels and topics. Weight: max 15 points)
+
+For each of the 7 metrics above, populate a MetricComparison object:
+- "metricName": exact name (e.g. "Problem Quality Score")
+- "userAValue": a numeric calculated score or index representing User A (e.g., 85.5)
+- "userBValue": a numeric calculated score or index representing User B (e.g., 42.0)
+- "userAFormatted": a short formatted string or label (e.g., "85/100 (Advanced)" or "Rising")
+- "userBFormatted": a short formatted string or label (e.g., "42/100 (Novice)" or "Stable")
+- "winner": "A", "B", or "Tie"
+- "pointsAwarded": weight allocated to the winner (up to the max weight specified above, tie splits it)
+- "explanation": a 1-sentence, highly descriptive esports-scout-style review of why this user won/lost or the comparison details based strictly on raw data.
+
+You must also populate "categoryScores":
+- problemSolving: User A and B points (derived from Problem Quality Score winner, max 30)
+- contest: User A and B points (derived from Contest Power, max 30)
+- consistency: User A and B points (derived from Consistency Index, max 25)
+- efficiency: User A and B points (derived from Efficiency Index, max 20)
+- learningDepth: User A and B points (derived from Versatility + Clutch, max 35)
+- growth: User A and B points (derived from Growth Momentum, max 15)
 
 Required JSON format:
 {
   "insights": [
     {
-      "title": "Short title of insight",
-      "insight": "Detailed insight comparing the two users (max 150 chars)",
-      "evidence": "Data point supporting the insight",
-      "confidence": 90
+      "title": "Title (e.g. Versatility Clash, Clutch Factor Alert, etc.)",
+      "insight": "Analytical scouting comparison of User A vs User B regarding this category (max 150 chars)",
+      "evidence": "Concrete metrics comparison supporting this scouting report",
+      "confidence": 95
     }
   ],
-  "metricExplanations": {
-    "Total Solved": "Explanation of why User A or B won this metric based on data",
-    "Consistency": "Explanation of the consistency metric winner"
+  "metricComparisons": [
+    {
+      "metricName": "Problem Quality Score",
+      "userAValue": 85.5,
+      "userBValue": 42.0,
+      "userAFormatted": "85/100 (Advanced)",
+      "userBFormatted": "42/100 (Novice)",
+      "winner": "A",
+      "pointsAwarded": 30,
+      "explanation": "Player A focuses on harder problems (Hard: 12), whereas Player B farms easy ones (Easy: 140)."
+    }
+  ],
+  "categoryScores": {
+    "problemSolving": { "userA": 30, "userB": 10 },
+    "contest": { "userA": 20, "userB": 25 },
+    "consistency": { "userA": 15, "userB": 25 },
+    "efficiency": { "userA": 20, "userB": 12 },
+    "learningDepth": { "userA": 30, "userB": 15 },
+    "growth": { "userA": 10, "userB": 15 }
   },
-  "narrative": "A 2-3 sentence summary of the overall comparison, declaring the strengths of each and the ultimate winner."
+  "narrative": "Esports Scout Report: A 2-3 sentence battle narrative summarizing the overall comparison, outlining distinct competitor archetypes (e.g. specialized giant-killer vs high-efficiency speedster), highlighting strengths/weaknesses, and declaring the ultimate winner."
 }
 
 Rules:
 - Generate exactly 3 'insights'.
-- Generate up to 5 'metricExplanations' mapping metric names to a 1-sentence explanation of the matchup.
+- Generate exactly 7 'metricComparisons' for the 7 derived metrics listed.
 - Use ONLY the provided payload data. Do not invent rankings.
 - 'confidence' must be between 0 and 100.
 `,
