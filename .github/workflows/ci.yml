@@ -1,0 +1,93 @@
+name: CI Pipeline
+
+on:
+  push:
+    branches: [ "main", "dev" ]
+  pull_request:
+    branches: [ "main", "dev" ]
+
+jobs:
+  build-and-test-api:
+    name: Build and Test Go API
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./services/api
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Set up Go
+      uses: actions/setup-go@v5
+      with:
+        go-version-file: services/api/go.mod
+        cache: true
+        cache-dependency-path: services/api/go.sum
+        
+    - name: Install dependencies
+      run: go mod download
+      
+    - name: Build
+      run: go build -v ./...
+      
+    - name: Test
+      run: go test -v ./...
+
+  build-and-lint-web:
+    name: Build and Lint Next.js Frontend
+    runs-on: ubuntu-latest
+    env:
+      NEXT_PUBLIC_API_BASE_URL: "https://cp-journey.duckdns.org"
+
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Install pnpm
+      uses: pnpm/action-setup@v3
+      with:
+        version: 9.15.0
+        
+    - name: Set up Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+        cache: 'pnpm'
+        
+    - name: Install dependencies
+      run: pnpm install
+      
+    - name: Lint
+      run: pnpm run lint:web
+      
+    - name: Build
+      run: pnpm run build:web
+
+  deploy-api:
+    name: Deploy Go API to AWS EC2
+    needs: [build-and-test-api, build-and-lint-web]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: SSH and Deploy
+      uses: appleboy/ssh-action@v1.0.3
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      with:
+        host: ${{ secrets.EC2_HOST }}
+        username: ubuntu
+        key: ${{ secrets.EC2_SSH_KEY }}
+        envs: GITHUB_TOKEN
+        script: |
+          cd ~/kuchbhi
+          # Temporarily use the GitHub token to authenticate the pull
+          git pull https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git
+          
+          cd services/api
+          # Safely kill the old process if it exists
+          pid=$(ps aux | grep "[g]o run ./cmd/api" | awk '{print $2}')
+          if [ -n "$pid" ]; then kill $pid; fi
+          
+          # Start the new process
+          nohup go run ./cmd/api > server.log 2>&1 &
+

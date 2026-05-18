@@ -15,6 +15,7 @@ import (
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/auth"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/bootstrap"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/config"
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/comparison"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/dashboard"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/db"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/db/generated"
@@ -73,15 +74,21 @@ func main() {
 	dashboardService := dashboard.NewService(dashboardRepository, profileService)
 	analysisRepository := analysis.NewRepository(dbPool)
 	var coachProvider analysis.CoachProvider
+	var compCoachProvider *comparison.AICoachProvider
 	if cfg.OpenRouterAPIKey != "" {
 		coachProvider = analysis.NewOpenRouterCoachProvider(cfg.OpenRouterAPIKey, cfg.AIModel, nil)
+		compCoachProvider = comparison.NewAICoachProvider(cfg.OpenRouterAPIKey, cfg.AIModel, nil)
 	}
-	analysisService := analysis.NewService(analysisRepository, coachProvider).WithLogger(logger)
-
 	leetcodeClient := leetcode.NewClient(nil)
 	codeforcesClient := codeforces.NewClient(nil)
 	codechefClient := codechef.NewClient(nil)
 	codechefClient.SetProblemRatingEnrichmentEnabled(cfg.CodeChefDifficultyEnrichmentEnabled)
+
+	analysisService := analysis.NewService(analysisRepository, coachProvider).WithLogger(logger)
+	
+	comparisonService := comparison.NewService(analysisService, compCoachProvider, leetcodeClient, codeforcesClient, codechefClient)
+	comparisonHandler := comparison.NewHandler(dbPool, comparisonService)
+
 	syncRepository := profilesync.NewRepository(dbPool)
 	syncService := profilesync.NewService(profileRepository, syncRepository, leetcodeClient, codeforcesClient, codechefClient)
 
@@ -91,6 +98,7 @@ func main() {
 			Admin:           adminService,
 			AdminToken:      cfg.AdminToken,
 			Analysis:        analysisService,
+			Comparison:      comparisonHandler,
 			Logger:          logger,
 			Config:          cfg,
 			AuthMiddleware:  authMiddleware,

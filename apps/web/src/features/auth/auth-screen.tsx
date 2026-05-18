@@ -97,6 +97,15 @@ const hideOAuth = new Set<AuthMode>([
   "reset-password",
 ]);
 
+function validatePassword(pass: string): string | null {
+  if (pass.length < 8) return "Password must be at least 8 characters.";
+  if (!/[A-Z]/.test(pass)) return "Password must contain an uppercase letter.";
+  if (!/[a-z]/.test(pass)) return "Password must contain a lowercase letter.";
+  if (!/[0-9]/.test(pass)) return "Password must contain a number.";
+  if (!/[^A-Za-z0-9]/.test(pass)) return "Password must contain a special character.";
+  return null;
+}
+
 export function AuthScreen({ mode: initialMode }: AuthScreenProps) {
   const router = useRouter();
   const [mode, setMode] = useState<AuthMode>(initialMode);
@@ -143,6 +152,12 @@ export function AuthScreen({ mode: initialMode }: AuthScreenProps) {
 
     try {
       if (mode === "register") {
+        const pwdError = validatePassword(password);
+        if (pwdError) {
+          setError(pwdError);
+          setIsSubmitting(false);
+          return;
+        }
         await apiPost("/auth/register", { username, email, password });
         setSuccess("OTP sent! Please check your email.");
         setMode("verify");
@@ -176,10 +191,13 @@ export function AuthScreen({ mode: initialMode }: AuthScreenProps) {
       } else if (mode === "reset-password") {
         if (newPassword !== confirmPassword) {
           setError("Passwords do not match.");
+          setIsSubmitting(false);
           return;
         }
-        if (newPassword.length < 8) {
-          setError("Password must be at least 8 characters.");
+        const pwdError = validatePassword(newPassword);
+        if (pwdError) {
+          setError(pwdError);
+          setIsSubmitting(false);
           return;
         }
         await apiPost("/auth/reset-password", {
