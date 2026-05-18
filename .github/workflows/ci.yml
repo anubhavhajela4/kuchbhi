@@ -36,7 +36,9 @@ jobs:
   build-and-lint-web:
     name: Build and Lint Next.js Frontend
     runs-on: ubuntu-latest
-    
+    env:
+      NEXT_PUBLIC_API_BASE_URL: "https://cp-journey.duckdns.org"
+
     steps:
     - uses: actions/checkout@v4
     
