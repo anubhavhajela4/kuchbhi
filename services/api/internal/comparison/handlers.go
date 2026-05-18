@@ -7,11 +7,14 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 var errAmbiguousUsername = errors.New("ambiguous username")
+
+const maxUsernameMatches = 2
 
 type Handler struct {
 	pool    *pgxpool.Pool
@@ -47,29 +50,37 @@ func (h *Handler) Compare(w http.ResponseWriter, r *http.Request) {
 	if platform == "all" {
 		var err error
 		if userAIDOverride != "" {
+			if _, parseErr := uuid.Parse(userAIDOverride); parseErr != nil {
+				http.Error(w, "userAId must be a valid UUID", http.StatusBadRequest)
+				return
+			}
 			userAId = userAIDOverride
 		} else {
 			userAId, err = h.resolveUserID(r.Context(), userA, platform)
 		}
+		if errors.Is(err, errAmbiguousUsername) {
+			http.Error(w, "multiple users matched userA; provide userAId to disambiguate", http.StatusBadRequest)
+			return
+		}
 		if err != nil || userAId == "" {
-			if errors.Is(err, errAmbiguousUsername) {
-				http.Error(w, "multiple users matched userA; provide userAId to disambiguate", http.StatusBadRequest)
-				return
-			}
 			http.Error(w, "could not resolve user A in database", http.StatusNotFound)
 			return
 		}
 
 		if userBIDOverride != "" {
+			if _, parseErr := uuid.Parse(userBIDOverride); parseErr != nil {
+				http.Error(w, "userBId must be a valid UUID", http.StatusBadRequest)
+				return
+			}
 			userBId = userBIDOverride
 		} else {
 			userBId, err = h.resolveUserID(r.Context(), userB, platform)
 		}
+		if errors.Is(err, errAmbiguousUsername) {
+			http.Error(w, "multiple users matched userB; provide userBId to disambiguate", http.StatusBadRequest)
+			return
+		}
 		if err != nil || userBId == "" {
-			if errors.Is(err, errAmbiguousUsername) {
-				http.Error(w, "multiple users matched userB; provide userBId to disambiguate", http.StatusBadRequest)
-				return
-			}
 			http.Error(w, "could not resolve user B in database", http.StatusNotFound)
 			return
 		}
@@ -88,13 +99,13 @@ func (h *Handler) Compare(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) resolveUserID(ctx context.Context, username, platform string) (string, error) {
 	var userID string
 	if platform == "all" {
-		rows, err := h.pool.Query(ctx, "SELECT id FROM users WHERE username = $1 ORDER BY id ASC LIMIT 2", username)
+		rows, err := h.pool.Query(ctx, "SELECT id FROM users WHERE username = $1 ORDER BY id ASC LIMIT $2", username, maxUsernameMatches)
 		if err != nil {
 			return "", err
 		}
 		defer rows.Close()
 
-		ids := make([]string, 0, 2)
+		ids := make([]string, 0, maxUsernameMatches)
 		for rows.Next() {
 			var id string
 			if err := rows.Scan(&id); err != nil {
