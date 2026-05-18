@@ -1,0 +1,61 @@
+name: CI Pipeline
+
+on:
+  push:
+    branches: [ "main", "dev" ]
+  pull_request:
+    branches: [ "main", "dev" ]
+
+jobs:
+  build-and-test-api:
+    name: Build and Test Go API
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./services/api
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Set up Go
+      uses: actions/setup-go@v5
+      with:
+        go-version: '1.23'
+        cache: true
+        cache-dependency-path: services/api/go.sum
+        
+    - name: Install dependencies
+      run: go mod download
+      
+    - name: Build
+      run: go build -v ./...
+      
+    - name: Test
+      run: go test -v ./...
+
+  build-and-lint-web:
+    name: Build and Lint Next.js Frontend
+    runs-on: ubuntu-latest
+    
+    steps:
+    - uses: actions/checkout@v4
+    
+    - name: Install pnpm
+      uses: pnpm/action-setup@v3
+      with:
+        version: 9.15.0
+        
+    - name: Set up Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '20'
+        cache: 'pnpm'
+        
+    - name: Install dependencies
+      run: pnpm install
+      
+    - name: Lint
+      run: pnpm run lint:web
+      
+    - name: Build
+      run: pnpm run build:web
