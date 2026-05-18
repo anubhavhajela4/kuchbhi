@@ -80,8 +80,12 @@ jobs:
         envs: GITHUB_TOKEN
         script: |
           cd ~/kuchbhi
+          # Discard any manual uncommitted changes on the server
+          git reset --hard HEAD
+          
           # Temporarily use the GitHub token to authenticate the pull
           git pull https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git
+
           
           cd services/api
           # Safely kill the old process if it exists
