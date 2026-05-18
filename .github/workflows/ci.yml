@@ -115,11 +115,12 @@ jobs:
           chmod +x ./api-server
 
           # Safely kill any old processes
-          pkill -f "./api-server" || true
-          pkill -f "./bin/api" || true
+          pkill -f "api-server" || true
+          pkill -f "go run ./cmd/api" || true
           sleep 2
 
           # Start the compiled binary and fully detach it from the SSH session
-          nohup ./api-server > server.log 2>&1 < /dev/null &
-          disown
+          # Using a subshell and redirecting everything prevents the SSH action from hanging
+          (nohup ./api-server > server.log 2>&1 &) > /dev/null 2>&1
           echo "Deployment complete!"
+          exit 0
