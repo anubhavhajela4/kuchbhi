@@ -88,10 +88,14 @@ jobs:
 
           
           cd services/api
-          # Safely kill the old process if it exists
-          pid=$(ps aux | grep "[g]o run ./cmd/api" | awk '{print $2}')
-          if [ -n "$pid" ]; then kill $pid; fi
-          
-          # Start the new process
-          nohup go run ./cmd/api > server.log 2>&1 < /dev/null &
+          # Build the binary (avoids go run hanging the SSH session)
+          go build -o ./bin/api ./cmd/api
 
+          # Safely kill the old process if it exists
+          pid=$(pgrep -f "./bin/api" || true)
+          if [ -n "$pid" ]; then kill "$pid"; sleep 2; fi
+
+          # Start the compiled binary and fully detach it from the SSH session
+          nohup ./bin/api > server.log 2>&1 < /dev/null &
+          disown
+          echo "Deployment complete!"
