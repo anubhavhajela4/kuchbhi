@@ -3,11 +3,15 @@ package comparison
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+var errAmbiguousUsername = errors.New("ambiguous username")
 
 type Handler struct {
 	pool    *pgxpool.Pool
@@ -25,6 +29,8 @@ func (h *Handler) Compare(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	userA := strings.TrimSpace(query.Get("userA"))
 	userB := strings.TrimSpace(query.Get("userB"))
+	userAIDOverride := strings.TrimSpace(query.Get("userAId"))
+	userBIDOverride := strings.TrimSpace(query.Get("userBId"))
 	platform := strings.TrimSpace(query.Get("platform"))
 
 	if userA == "" || userB == "" {
@@ -40,14 +46,30 @@ func (h *Handler) Compare(w http.ResponseWriter, r *http.Request) {
 
 	if platform == "all" {
 		var err error
-		userAId, err = h.resolveUserID(r.Context(), userA, platform)
+		if userAIDOverride != "" {
+			userAId = userAIDOverride
+		} else {
+			userAId, err = h.resolveUserID(r.Context(), userA, platform)
+		}
 		if err != nil || userAId == "" {
+			if errors.Is(err, errAmbiguousUsername) {
+				http.Error(w, "multiple users matched userA; provide userAId to disambiguate", http.StatusBadRequest)
+				return
+			}
 			http.Error(w, "could not resolve user A in database", http.StatusNotFound)
 			return
 		}
 
-		userBId, err = h.resolveUserID(r.Context(), userB, platform)
+		if userBIDOverride != "" {
+			userBId = userBIDOverride
+		} else {
+			userBId, err = h.resolveUserID(r.Context(), userB, platform)
+		}
 		if err != nil || userBId == "" {
+			if errors.Is(err, errAmbiguousUsername) {
+				http.Error(w, "multiple users matched userB; provide userBId to disambiguate", http.StatusBadRequest)
+				return
+			}
 			http.Error(w, "could not resolve user B in database", http.StatusNotFound)
 			return
 		}
@@ -66,8 +88,32 @@ func (h *Handler) Compare(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) resolveUserID(ctx context.Context, username, platform string) (string, error) {
 	var userID string
 	if platform == "all" {
-		err := h.pool.QueryRow(ctx, "SELECT id FROM users WHERE username = $1", username).Scan(&userID)
-		return userID, err
+		rows, err := h.pool.Query(ctx, "SELECT id FROM users WHERE username = $1 ORDER BY id ASC LIMIT 2", username)
+		if err != nil {
+			return "", err
+		}
+		defer rows.Close()
+
+		ids := make([]string, 0, 2)
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				return "", err
+			}
+			ids = append(ids, id)
+		}
+		if err := rows.Err(); err != nil {
+			return "", err
+		}
+
+		if len(ids) == 0 {
+			return "", pgx.ErrNoRows
+		}
+		if len(ids) > 1 {
+			return "", errAmbiguousUsername
+		}
+
+		return ids[0], nil
 	} else {
 		err := h.pool.QueryRow(ctx, "SELECT user_id FROM connected_profiles WHERE handle = $1 AND platform = $2 LIMIT 1", username, platform).Scan(&userID)
 		return userID, err
