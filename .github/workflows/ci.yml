@@ -61,3 +61,23 @@ jobs:
       
     - name: Build
       run: pnpm run build:web
+
+  deploy-api:
+    name: Deploy Go API to AWS EC2
+    needs: [build-and-test-api, build-and-lint-web]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: SSH and Deploy
+      uses: appleboy/ssh-action@v1.0.3
+      with:
+        host: ${{ secrets.EC2_HOST }}
+        username: ubuntu
+        key: ${{ secrets.EC2_SSH_KEY }}
+        script: |
+          cd ~/kuchbhi
+          git pull
+          cd services/api
+          ps aux | grep "go run ./cmd/api" | grep -v grep | awk '{print $2}' | xargs kill || true
+          nohup go run ./cmd/api > server.log 2>&1 &
