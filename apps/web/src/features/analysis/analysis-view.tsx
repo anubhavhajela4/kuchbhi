@@ -695,7 +695,6 @@ function TopicPanel({
   onSelect: (topic: TopicSignalDetail) => void;
 }) {
   const color = tone === "strong" ? "#2fd9f4" : tone === "weak" ? "#ddb7ff" : "#f5a623";
-  const toneLabel = tone === "strong" ? "reliable" : tone === "weak" ? "watch" : "gap";
 
   return (
     <div className="glass-panel rounded-xl p-5">
@@ -722,15 +721,15 @@ function TopicPanel({
                 <div className="min-w-0">
                   <p className="truncate text-sm font-semibold">{topic.topic}</p>
                   <p className="mt-1 font-mono text-[10px] uppercase text-muted-foreground">
-                    {toneLabel} · {topic.solved}/{topic.expectedSolved} expected
+                    {coverageSignalLabel(topic.status)} · {formatCoverage(topic.coveragePercent)} coverage
                   </p>
                 </div>
-                <p className="font-mono text-[11px] text-muted-foreground">{topic.score}</p>
+                <p className="font-mono text-[11px] text-muted-foreground">{formatCoverage(topic.coveragePercent)}</p>
               </div>
               <div className="mt-2 h-2 rounded-full bg-white/10">
                 <div
                   className="h-full rounded-full"
-                  style={{ width: `${Math.max(8, topic.score)}%`, backgroundColor: color }}
+                  style={{ width: `${Math.min(100, Math.max(8, topic.coveragePercent))}%`, backgroundColor: color }}
                 />
               </div>
             </button>
@@ -762,7 +761,7 @@ function BenchmarkPanel({ benchmark }: { benchmark?: BenchmarkAnalysis | null })
         <div className="rounded-lg border border-cyan-300/20 bg-cyan-300/10 px-4 py-3 text-right">
           <p className="font-mono text-[10px] uppercase text-cyan-100">core coverage</p>
           <p className="mt-1 text-3xl font-semibold text-cyan-100">
-            {Math.round(safeBenchmark.coreCoverage)}%
+            {formatCoverage(safeBenchmark.coreCoverage)}
           </p>
         </div>
       </div>
@@ -783,7 +782,7 @@ function BenchmarkPanel({ benchmark }: { benchmark?: BenchmarkAnalysis | null })
                 <div>
                   <p className="text-sm font-semibold">{topic.topic}</p>
                   <p className="mt-1 font-mono text-[10px] uppercase text-muted-foreground">
-                    {topic.importance} · {topic.actualSolved}/{topic.expectedSolved} expected
+                    {topic.importance} · {coverageSignalLabel(topic.status)} · {formatCoverage(topic.coveragePercent)} coverage
                   </p>
                 </div>
                 <div className="h-2 rounded-full bg-white/10">
@@ -796,7 +795,7 @@ function BenchmarkPanel({ benchmark }: { benchmark?: BenchmarkAnalysis | null })
                   />
                 </div>
                 <span className={`w-fit rounded-full px-2 py-1 font-mono text-[10px] uppercase ${statusPillClass(topic.status)}`}>
-                  {statusLabel(topic.status)}
+                  {coverageSignalLabel(topic.status)}
                 </span>
               </div>
             ))
@@ -831,27 +830,24 @@ function TopicEvidencePanel({
   const benchmarkItem = findBenchmarkTopic(benchmark?.topics ?? [], signal.topic.topic);
   const relatedInsight = findRelatedInsight(insights, signal.topic.topic);
   const coverage = evidenceItem?.coveragePercent ?? benchmarkItem?.coveragePercent ?? signal.topic.coveragePercent;
-  const expectedSolved = evidenceItem?.expectedSolved ?? benchmarkItem?.expectedSolved ?? signal.topic.expectedSolved;
-  const actualSolved = evidenceItem?.actualSolved ?? benchmarkItem?.actualSolved ?? signal.topic.solved;
   const status = evidenceItem?.status ?? benchmarkItem?.status ?? signal.topic.status;
+  const importance = benchmarkItem?.importance ?? signal.topic.importance;
   const reason = evidenceItem?.reason ?? benchmarkItem?.reason ?? signal.topic.reason;
-  const solvedDelta = actualSolved - expectedSolved;
-  const deltaLabel = solvedDelta > 0 ? `+${solvedDelta}` : String(solvedDelta);
 
   return (
     <div className="rounded-xl border border-primary/20 bg-[linear-gradient(135deg,rgba(47,217,244,0.10),rgba(5,5,5,0.30))] p-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <SectionHeader icon={SearchCheck} eyebrow={`${signal.groupTitle} evidence`} title={signal.topic.topic} />
         <span className={`rounded-full px-2 py-1 font-mono text-[10px] uppercase ${statusPillClass(status)}`}>
-          {statusLabel(status)}
+          {coverageSignalLabel(status)}
         </span>
       </div>
 
       <div className="mt-5 grid gap-4 lg:grid-cols-[0.9fr_1.1fr]">
         <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-1">
-          <EvidenceMetric label="solved" value={`${actualSolved}/${expectedSolved}`} />
-          <EvidenceMetric label="coverage" value={`${Math.round(coverage)}%`} />
-          <EvidenceMetric label="vs expected" value={deltaLabel} />
+          <EvidenceMetric label="coverage" value={formatCoverage(coverage)} />
+          <EvidenceMetric label="signal" value={coverageSignalLabel(status)} />
+          <EvidenceMetric label="importance" value={importance} />
         </div>
 
         <div className="grid gap-3">
@@ -1244,8 +1240,26 @@ function PlatformCard({ platform }: { platform: PlatformAnalysis }) {
   );
 }
 
-function statusLabel(status: string) {
-  return status.replace("_", " ");
+function coverageSignalLabel(status: string) {
+  switch (status) {
+    case "ahead":
+    case "on_track":
+      return "Strong";
+    case "watch":
+      return "Mid";
+    case "weak":
+    case "gap":
+      return "Weak";
+    default:
+      return "Mid";
+  }
+}
+
+function formatCoverage(value: number) {
+  if (value >= 100) {
+    return "100%+";
+  }
+  return `${Math.max(0, Math.round(value))}%`;
 }
 
 function benchmarkStatusColor(status: string) {
