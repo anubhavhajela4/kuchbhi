@@ -69,7 +69,29 @@ jobs:
     runs-on: ubuntu-latest
     
     steps:
-    - name: SSH and Deploy
+    - uses: actions/checkout@v4
+    
+    - name: Set up Go
+      uses: actions/setup-go@v5
+      with:
+        go-version-file: services/api/go.mod
+        
+    - name: Build API Binary
+      working-directory: ./services/api
+      run: |
+        go mod download
+        GOOS=linux GOARCH=amd64 go build -o api-server ./cmd/api
+        
+    - name: Copy Binary to EC2
+      uses: appleboy/scp-action@master
+      with:
+        host: ${{ secrets.EC2_HOST }}
+        username: ubuntu
+        key: ${{ secrets.EC2_SSH_KEY }}
+        source: "services/api/api-server"
+        target: "/home/ubuntu/kuchbhi/"
+        
+    - name: SSH and Restart Service
       uses: appleboy/ssh-action@v1.0.3
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -79,9 +101,6 @@ jobs:
         key: ${{ secrets.EC2_SSH_KEY }}
         envs: GITHUB_TOKEN
         script: |
-          # Ensure Go is in the PATH for non-interactive SSH sessions
-          export PATH=$PATH:/usr/local/go/bin:~/go/bin
-          
           cd ~/kuchbhi
           # Discard any manual uncommitted changes on the server
           git reset --hard HEAD
@@ -91,17 +110,16 @@ jobs:
           
           # Pull the exact branch using the token
           git pull https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git ${GITHUB_REF_NAME}
-
           
           cd services/api
-          # Build the binary (avoids go run hanging the SSH session)
-          go build -o ./bin/api ./cmd/api
+          chmod +x ./api-server
 
-          # Safely kill the old process if it exists
+          # Safely kill any old processes
+          pkill -f "./api-server" || true
           pkill -f "./bin/api" || true
           sleep 2
 
           # Start the compiled binary and fully detach it from the SSH session
-          nohup ./bin/api > server.log 2>&1 < /dev/null &
+          nohup ./api-server > server.log 2>&1 < /dev/null &
           disown
           echo "Deployment complete!"
