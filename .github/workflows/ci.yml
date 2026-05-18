@@ -71,13 +71,23 @@ jobs:
     steps:
     - name: SSH and Deploy
       uses: appleboy/ssh-action@v1.0.3
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       with:
         host: ${{ secrets.EC2_HOST }}
         username: ubuntu
         key: ${{ secrets.EC2_SSH_KEY }}
+        envs: GITHUB_TOKEN
         script: |
           cd ~/kuchbhi
-          git pull
+          # Temporarily use the GitHub token to authenticate the pull
+          git pull https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git
+          
           cd services/api
-          ps aux | grep "go run ./cmd/api" | grep -v grep | awk '{print $2}' | xargs kill || true
+          # Safely kill the old process if it exists
+          pid=$(ps aux | grep "[g]o run ./cmd/api" | awk '{print $2}')
+          if [ -n "$pid" ]; then kill $pid; fi
+          
+          # Start the new process
           nohup go run ./cmd/api > server.log 2>&1 &
+
