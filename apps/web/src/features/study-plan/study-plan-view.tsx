@@ -182,25 +182,21 @@ export function StudyPlanView() {
               <SignalCard color="#ffb454" label="Confidence" value={safePlan.dataConfidence} detail="Based on synced evidence" />
             </div>
 
-            <div className="grid gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.75fr)] xl:items-start">
+            <div className="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(340px,0.85fr)] xl:items-start">
               <div className="grid gap-4">
-                {safePlan.items.map((item, index) => (
-                  <ProblemPlanCard
-                    index={index}
-                    isUpdating={updatingItemID === item.id}
-                    item={item}
-                    key={item.id}
-                    onToggleCompletion={toggleCompletion}
-                  />
-                ))}
+                <RecommendedQuestionsPanel
+                  completedCount={completedCount}
+                  items={safePlan.items}
+                  onToggleCompletion={toggleCompletion}
+                  updatingItemID={updatingItemID}
+                />
+                <VideoPanel videos={safePlan.videos} />
               </div>
-              <div className="grid gap-4">
+              <div className="grid gap-4 xl:sticky xl:top-5">
                 <TopicBriefPanel plan={safePlan} />
                 <CoachNotesPanel notes={safePlan.coachNotes} />
               </div>
             </div>
-
-            <VideoPanel videos={safePlan.videos} />
           </>
         )}
       </section>
@@ -241,7 +237,7 @@ function HeroPlanCard({
   totalMinutes: number;
 }) {
   return (
-    <div className="rounded-lg border border-white/10 bg-black/35 p-4 shadow-glow">
+    <div className="study-plan-appear rounded-lg border border-white/10 bg-black/35 p-4 shadow-glow">
       <div className="grid grid-cols-3 border-b border-white/10 pb-4">
         <HeroMetric icon={CalendarDays} label="date" value={formatPlanDate(plan.date)} />
         <HeroMetric icon={Target} label="topic" value={shorten(plan.focusTopic, 14)} />
@@ -290,7 +286,7 @@ function SignalCard({
   value: number | string;
 }) {
   return (
-    <div className="relative min-h-32 overflow-hidden rounded-lg border border-white/10 bg-black/30 p-4">
+    <div className="study-plan-panel relative min-h-32 overflow-hidden rounded-lg border border-white/10 bg-black/30 p-4">
       <div className="absolute inset-x-0 top-0 h-1" style={{ backgroundColor: color }} />
       <p className="font-mono text-[11px] uppercase text-muted-foreground">{label}</p>
       <p className="mt-3 text-3xl font-semibold capitalize" style={{ color }}>
@@ -298,6 +294,41 @@ function SignalCard({
       </p>
       <p className="mt-2 text-sm text-muted-foreground">{detail}</p>
     </div>
+  );
+}
+
+function RecommendedQuestionsPanel({
+  completedCount,
+  items,
+  onToggleCompletion,
+  updatingItemID,
+}: {
+  completedCount: number;
+  items: StudyPlanItem[];
+  onToggleCompletion: (item: StudyPlanItem) => void;
+  updatingItemID: string | null;
+}) {
+  return (
+    <section className="study-plan-panel rounded-xl border border-cyan-300/15 bg-[linear-gradient(135deg,rgba(47,217,244,0.09),rgba(5,5,5,0.28))] p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <SectionHeader icon={Target} eyebrow="recommended questions" title="Today's problem set" />
+        <div className="rounded-lg border border-cyan-300/20 bg-cyan-300/10 px-3 py-2 text-right">
+          <p className="font-mono text-[10px] uppercase text-cyan-100">completed</p>
+          <p className="mt-1 text-lg font-semibold text-cyan-100">{completedCount}/{items.length}</p>
+        </div>
+      </div>
+      <div className="mt-5 grid gap-3">
+        {items.map((item, index) => (
+          <ProblemPlanCard
+            index={index}
+            isUpdating={updatingItemID === item.id}
+            item={item}
+            key={item.id}
+            onToggleCompletion={onToggleCompletion}
+          />
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -317,8 +348,13 @@ function ProblemPlanCard({
   const isDone = Boolean(item.completedAt);
 
   return (
-    <article className={`rounded-lg border bg-black/30 p-4 transition ${isDone ? "border-emerald-300/30" : "border-white/10"}`}>
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <article
+      className={`study-plan-question-card group rounded-lg border bg-black/30 p-4 transition duration-300 hover:-translate-y-0.5 hover:bg-white/[0.035] ${
+        isDone ? "border-emerald-300/30" : "border-white/10"
+      }`}
+      style={{ borderLeftColor: isDone ? "#64f4ac" : color }}
+    >
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex min-w-0 items-center gap-4">
           <div
             className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border text-sm font-semibold"
@@ -344,7 +380,15 @@ function ProblemPlanCard({
             <h2 className={`mt-2 truncate text-xl font-semibold ${isDone ? "text-muted-foreground line-through" : ""}`}>
               {item.title}
             </h2>
-            <p className="mt-1 text-sm text-muted-foreground">{item.teaches}</p>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">{item.teaches}</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-1 font-mono text-[10px] uppercase text-muted-foreground">
+                {item.topic}
+              </span>
+              <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-1 font-mono text-[10px] uppercase text-muted-foreground">
+                {item.estimatedMinutes}m
+              </span>
+            </div>
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -380,8 +424,13 @@ function TopicBriefPanel({ plan }: { plan: StudyPlanResponse }) {
   const lesson = plan.microLesson;
 
   return (
-    <div className="rounded-lg border border-primary/20 bg-[linear-gradient(135deg,rgba(47,217,244,0.10),rgba(5,5,5,0.30))] p-5">
-      <SectionHeader icon={BookOpenCheck} eyebrow="micro lesson" title={plan.focusTopic} />
+    <section className="study-plan-panel overflow-hidden rounded-xl border border-primary/20 bg-[linear-gradient(135deg,rgba(47,217,244,0.10),rgba(5,5,5,0.30))] p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <SectionHeader icon={BookOpenCheck} eyebrow="topic micro-lesson" title={plan.focusTopic} />
+        <span className="rounded-full border border-primary/20 bg-primary/10 px-2 py-1 font-mono text-[10px] uppercase text-primary">
+          focus topic
+        </span>
+      </div>
       <p className="mt-4 text-sm leading-6 text-muted-foreground">{plan.focusSummary}</p>
       <div className="mt-4 grid gap-3">
         <LessonLine label="Core idea" value={lesson.coreIdea} />
@@ -399,13 +448,13 @@ function TopicBriefPanel({ plan }: { plan: StudyPlanResponse }) {
           ))}
         </div>
       ) : null}
-      <div className="mt-4 rounded-lg border border-white/10 bg-black/25 p-4">
+      <div className="mt-4 rounded-lg border border-amber-300/20 bg-amber-300/[0.07] p-4">
         <p className="font-mono text-[10px] uppercase text-muted-foreground">session rule</p>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
           Solve in order. If the warm-up takes more than 25 minutes, review the video first and restart the core problem later.
         </p>
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -415,7 +464,7 @@ function LessonLine({ label, value }: { label: string; value: string }) {
   }
 
   return (
-    <div className="rounded-lg border border-white/10 bg-black/20 p-3">
+    <div className="rounded-lg border border-white/10 bg-black/20 p-3 transition hover:border-primary/25 hover:bg-white/[0.03]">
       <p className="font-mono text-[10px] uppercase text-tertiary">{label}</p>
       <p className="mt-1 text-sm leading-6 text-muted-foreground">{value}</p>
     </div>
@@ -424,8 +473,8 @@ function LessonLine({ label, value }: { label: string; value: string }) {
 
 function CoachNotesPanel({ notes }: { notes: string[] }) {
   return (
-    <div className="rounded-lg border border-purple-300/20 bg-purple-300/[0.06] p-5">
-      <SectionHeader icon={Sparkles} eyebrow="coach notes" title="AI-supported context" />
+    <section className="study-plan-panel rounded-xl border border-purple-300/20 bg-purple-300/[0.06] p-5">
+      <SectionHeader icon={Sparkles} eyebrow="coach notes" title="Personal signals" />
       <div className="mt-4 grid gap-3">
         {notes.length ? (
           notes.map((note) => (
@@ -439,27 +488,27 @@ function CoachNotesPanel({ notes }: { notes: string[] }) {
           </p>
         )}
       </div>
-    </div>
+    </section>
   );
 }
 
 function VideoPanel({ videos }: { videos: StudyPlanVideo[] }) {
   return (
-    <div className="rounded-lg border border-white/10 bg-black/30 p-5">
-      <SectionHeader icon={PlayCircle} eyebrow="video support" title="Recommended YouTube study" />
+    <section className="study-plan-panel rounded-xl border border-rose-300/15 bg-[linear-gradient(135deg,rgba(244,114,182,0.08),rgba(5,5,5,0.28))] p-5">
+      <SectionHeader icon={PlayCircle} eyebrow="recommended videos" title="Watch before practice" />
       <div className="mt-4 grid gap-3 md:grid-cols-3">
         {videos.length ? (
           videos.map((video) => (
             <a
-              className="rounded-lg border border-white/10 bg-white/[0.03] p-4 transition hover:border-primary/35 hover:bg-primary/[0.06]"
+              className="study-plan-video-card group rounded-lg border border-white/10 bg-white/[0.03] p-4 transition duration-300 hover:-translate-y-0.5 hover:border-rose-300/35 hover:bg-rose-300/[0.06]"
               href={video.url}
               key={`${video.channel}-${video.title}`}
               rel="noreferrer"
               target="_blank"
             >
               <div className="flex items-center gap-2">
-                <PlayCircle className="h-4 w-4 text-primary" aria-hidden="true" />
-                <p className="font-mono text-[10px] uppercase text-primary">{video.channel}</p>
+                <PlayCircle className="h-4 w-4 text-rose-200 transition group-hover:scale-110" aria-hidden="true" />
+                <p className="font-mono text-[10px] uppercase text-rose-100">{video.channel}</p>
               </div>
               <h3 className="mt-3 text-base font-semibold">{video.title}</h3>
               <p className="mt-3 text-xs leading-5 text-muted-foreground">{video.reason}</p>
@@ -471,7 +520,7 @@ function VideoPanel({ videos }: { videos: StudyPlanVideo[] }) {
           </p>
         )}
       </div>
-    </div>
+    </section>
   );
 }
 
