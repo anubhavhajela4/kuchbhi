@@ -79,12 +79,18 @@ jobs:
         key: ${{ secrets.EC2_SSH_KEY }}
         envs: GITHUB_TOKEN
         script: |
+          # Ensure Go is in the PATH for non-interactive SSH sessions
+          export PATH=$PATH:/usr/local/go/bin:~/go/bin
+          
           cd ~/kuchbhi
           # Discard any manual uncommitted changes on the server
           git reset --hard HEAD
           
-          # Temporarily use the GitHub token to authenticate the pull
-          git pull https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git
+          # Ensure we are on the branch that triggered this deployment (dev or main)
+          git checkout ${GITHUB_REF_NAME}
+          
+          # Pull the exact branch using the token
+          git pull https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git ${GITHUB_REF_NAME}
 
           
           cd services/api
@@ -92,8 +98,8 @@ jobs:
           go build -o ./bin/api ./cmd/api
 
           # Safely kill the old process if it exists
-          pid=$(pgrep -f "./bin/api" || true)
-          if [ -n "$pid" ]; then kill "$pid"; sleep 2; fi
+          pkill -f "./bin/api" || true
+          sleep 2
 
           # Start the compiled binary and fully detach it from the SSH session
           nohup ./bin/api > server.log 2>&1 < /dev/null &
