@@ -134,6 +134,11 @@ func (r *Repository) StoreLeetCodeSync(ctx context.Context, profile profiles.Con
 	if err != nil {
 		return nil, err
 	}
+	storedAcceptedSubmissions, err := storeAcceptedSubmissions(ctx, tx, profile, data.AcceptedSubmissions)
+	if err != nil {
+		return nil, err
+	}
+	storedSubmissions += storedAcceptedSubmissions
 
 	storedRatingEvents, err := storeContestHistory(ctx, tx, profile, data.ContestHistory)
 	if err != nil {
@@ -320,6 +325,76 @@ func storeRecentSubmissions(ctx context.Context, tx pgx.Tx, profile profiles.Con
 				language = EXCLUDED.language
 		`, profile.UserID, profile.ID, problemID, externalID, submission.StatusDisplay, submission.Language, submittedAt); err != nil {
 			return stored, fmt.Errorf("upsert leetcode submission %q: %w", externalID, err)
+		}
+
+		stored++
+	}
+
+	return stored, nil
+}
+
+func storeAcceptedSubmissions(ctx context.Context, tx pgx.Tx, profile profiles.ConnectedProfile, submissions []leetcode.RecentSubmission) (int, error) {
+	stored := 0
+	seen := map[string]struct{}{}
+
+	for _, submission := range submissions {
+		if submission.TitleSlug == "" {
+			continue
+		}
+		if _, ok := seen[submission.TitleSlug]; ok {
+			continue
+		}
+		seen[submission.TitleSlug] = struct{}{}
+
+		var problemID string
+		if err := tx.QueryRow(ctx, `
+			INSERT INTO problems (
+				platform,
+				external_id,
+				title,
+				url,
+				difficulty,
+				tags
+			)
+			VALUES ('leetcode', $1, $2, $3, NULL, '{}')
+			ON CONFLICT (platform, external_id)
+			DO UPDATE SET
+				title = COALESCE(NULLIF(problems.title, ''), EXCLUDED.title),
+				url = COALESCE(NULLIF(problems.url, ''), EXCLUDED.url),
+				updated_at = now()
+			RETURNING id::text
+		`, submission.TitleSlug, submission.Title, leetcodeProblemURL(submission.TitleSlug)).Scan(&problemID); err != nil {
+			return stored, fmt.Errorf("upsert leetcode accepted problem %q: %w", submission.TitleSlug, err)
+		}
+
+		externalID := submission.ID
+		if externalID == "" {
+			externalID = fmt.Sprintf("accepted-%s-%d", submission.TitleSlug, submission.Timestamp)
+		}
+		submittedAt := time.Now().UTC()
+		if submission.Timestamp > 0 {
+			submittedAt = time.Unix(submission.Timestamp, 0).UTC()
+		}
+
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO submissions (
+				user_id,
+				connected_profile_id,
+				problem_id,
+				platform,
+				external_id,
+				verdict,
+				language,
+				submitted_at
+			)
+			VALUES ($1, $2, $3, 'leetcode', $4, 'Accepted', NULL, $5)
+			ON CONFLICT (platform, external_id)
+			DO UPDATE SET
+				problem_id = EXCLUDED.problem_id,
+				verdict = EXCLUDED.verdict,
+				submitted_at = EXCLUDED.submitted_at
+		`, profile.UserID, profile.ID, problemID, externalID, submittedAt); err != nil {
+			return stored, fmt.Errorf("upsert leetcode accepted submission %q: %w", externalID, err)
 		}
 
 		stored++

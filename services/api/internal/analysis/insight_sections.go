@@ -60,7 +60,7 @@ func buildBenchmarkAnalysis(rows []platformAnalysisData, mode string) BenchmarkA
 			CoveragePercent: coverage,
 			Status:          topicCoverageStatus(coverage),
 			Importance:      topicImportance(expectation.expected),
-			Reason:          fmt.Sprintf("%d solved vs %d expected for the current %s benchmark.", actual, expectation.expected, benchmarkModeLabel(mode)),
+			Reason:          fmt.Sprintf("Coverage is about %s against the current %s benchmark, classified as a %s signal.", CoverageText(coverage), benchmarkModeLabel(mode), CoverageBand(coverage)),
 		})
 	}
 
@@ -405,6 +405,29 @@ func topicCoverageStatus(coverage float64) string {
 	default:
 		return "gap"
 	}
+}
+
+// CoverageBand converts benchmark coverage into the user-facing topic signal.
+func CoverageBand(coverage float64) string {
+	switch {
+	case coverage >= 80:
+		return "strong"
+	case coverage >= 55:
+		return "mid"
+	default:
+		return "weak"
+	}
+}
+
+// CoverageText formats benchmark coverage without exposing raw expected-count estimates.
+func CoverageText(coverage float64) string {
+	if coverage >= 100 {
+		return "100%+"
+	}
+	if coverage < 0 {
+		coverage = 0
+	}
+	return fmt.Sprintf("%.0f%%", coverage)
 }
 
 func topicStatusRank(status string) int {

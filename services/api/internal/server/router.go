@@ -13,9 +13,10 @@ import (
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/admin"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/analysis"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/auth"
-	"github.com/anubhavhajela4/kuchbhi/services/api/internal/config"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/comparison"
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/config"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/dashboard"
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/planner"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/profiles"
 	profilesync "github.com/anubhavhajela4/kuchbhi/services/api/internal/sync"
 	"github.com/go-chi/chi/v5"
@@ -34,6 +35,7 @@ type Dependencies struct {
 	AuthService     *auth.Service
 	Dashboard       *dashboard.Service
 	OAuthService    *auth.OAuthService
+	Planner         *planner.Service
 	ProfilesService *profiles.Service
 	Sync            *profilesync.Service
 }
@@ -95,6 +97,11 @@ func NewRouter(deps Dependencies) http.Handler {
 		r.Get("/analysis/codeforces/solved-problems", handleCodeforcesSolvedProblems(deps))
 		r.Get("/analysis/codeforces/summary", handleCodeforcesSummary(deps))
 		r.Get("/compare", deps.Comparison.Compare)
+		r.Get("/study-plan/today", handleTodayStudyPlan(deps))
+		r.Get("/study-plan/topic", handleStudyPlanTopic(deps))
+		r.Get("/study-plan/questions", handleStudyPlanQuestions(deps))
+		r.Get("/study-plan/videos", handleStudyPlanVideos(deps))
+		r.Patch("/study-plan/questions/{itemID}/completion", handleStudyPlanCompletion(deps))
 	})
 
 	r.Get("/admin", handleAdminPage())

@@ -22,19 +22,20 @@ func normalizeProfile(payload []byte) (*Profile, error) {
 
 	user := response.Data.MatchedUser
 	profile := &Profile{
-		Username:          user.Username,
-		DisplayName:       user.Profile.RealName,
-		AvatarURL:         user.Profile.UserAvatar,
-		Ranking:           user.Profile.Ranking,
-		Reputation:        user.Profile.Reputation,
-		TopicStats:        normalizeTopicStats(user.TagProblemCounts),
-		LanguageStats:     normalizeLanguageStats(user.LanguageProblemCount),
-		Badges:            normalizeBadges(user.Badges),
-		ContestRanking:    normalizeContestRanking(response.Data.UserContestRanking),
-		ContestHistory:    normalizeContestHistory(response.Data.UserContestHistory),
-		UserCalendar:      normalizeUserCalendar(user.UserCalendar),
-		RecentSubmissions: normalizeRecentSubmissions(response.Data.RecentSubmissionList),
-		RawPayload:        append([]byte(nil), payload...),
+		Username:            user.Username,
+		DisplayName:         user.Profile.RealName,
+		AvatarURL:           user.Profile.UserAvatar,
+		Ranking:             user.Profile.Ranking,
+		Reputation:          user.Profile.Reputation,
+		TopicStats:          normalizeTopicStats(user.TagProblemCounts),
+		LanguageStats:       normalizeLanguageStats(user.LanguageProblemCount),
+		Badges:              normalizeBadges(user.Badges),
+		ContestRanking:      normalizeContestRanking(response.Data.UserContestRanking),
+		ContestHistory:      normalizeContestHistory(response.Data.UserContestHistory),
+		UserCalendar:        normalizeUserCalendar(user.UserCalendar),
+		RecentSubmissions:   normalizeRecentSubmissions(response.Data.RecentSubmissionList),
+		AcceptedSubmissions: normalizeRecentAcceptedSubmissions(response.Data.RecentAcceptedSubmissionList),
+		RawPayload:          append([]byte(nil), payload...),
 	}
 
 	for _, stat := range user.SubmitStatsGlobal.ACSubmissionNum {
@@ -156,6 +157,22 @@ func normalizeRecentSubmissions(rawSubmissions []recentSubmissionRaw) []RecentSu
 			TitleSlug:     submission.TitleSlug,
 			StatusDisplay: submission.StatusDisplay,
 			Language:      submission.Lang,
+			Timestamp:     timestamp,
+		})
+	}
+
+	return submissions
+}
+
+func normalizeRecentAcceptedSubmissions(rawSubmissions []recentAcceptedSubmissionRaw) []RecentSubmission {
+	submissions := make([]RecentSubmission, 0, len(rawSubmissions))
+	for _, submission := range rawSubmissions {
+		timestamp, _ := strconv.ParseInt(submission.Timestamp, 10, 64)
+		submissions = append(submissions, RecentSubmission{
+			ID:            submission.ID,
+			Title:         submission.Title,
+			TitleSlug:     submission.TitleSlug,
+			StatusDisplay: "Accepted",
 			Timestamp:     timestamp,
 		})
 	}
