@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { AppNavbar } from "@/components/app-navbar";
+import { AppShell } from "@/components/app-shell";
 import { ComparisonSearchBar } from "@/features/comparison/search-bar";
 import { ComparisonView } from "@/features/comparison/comparison-view";
 import { ComparisonResponse } from "@/types/comparison";
@@ -29,8 +29,8 @@ export default function ComparePage() {
   };
 
   return (
-    <div className="relative min-h-screen overflow-x-hidden bg-[#07090f] text-foreground">
-      <AppNavbar />
+    <AppShell>
+      <div className="relative min-h-screen overflow-x-hidden bg-[#07090f] text-foreground">
       <div className="pointer-events-none fixed inset-0 -z-10">
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_2px_2px,rgba(173,198,255,0.07)_1px,transparent_0)] bg-[size:36px_36px]" />
         <div className="absolute left-[-15%] top-[10%] h-[420px] w-[420px] rounded-full bg-primary/15 blur-[120px]" />
@@ -62,5 +62,6 @@ export default function ComparePage() {
         {data && <ComparisonView data={data} />}
       </div>
     </div>
+    </AppShell>
   );
 }
