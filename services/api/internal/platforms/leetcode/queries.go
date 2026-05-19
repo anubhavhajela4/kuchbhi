@@ -1,7 +1,7 @@
 package leetcode
 
 const profileQuery = `
-query leetcodeProfile($username: String!, $recentLimit: Int!) {
+query leetcodeProfile($username: String!, $recentLimit: Int!, $acceptedLimit: Int!) {
   matchedUser(username: $username) {
     username
     profile {
@@ -72,6 +72,12 @@ query leetcodeProfile($username: String!, $recentLimit: Int!) {
     timestamp
     statusDisplay
     lang
+  }
+  recentAcSubmissionList(username: $username, limit: $acceptedLimit) {
+    id
+    title
+    titleSlug
+    timestamp
   }
 }
 `

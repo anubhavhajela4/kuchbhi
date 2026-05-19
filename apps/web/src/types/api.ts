@@ -73,6 +73,101 @@ export type DailyPlan = {
   items: DailyPlanItem[];
 };
 
+export type StudyPlanItem = {
+  id: string;
+  title: string;
+  platform: Platform;
+  topic: string;
+  difficulty: string;
+  rating?: number | null;
+  url: string;
+  stage: "Warm-up" | "Core" | "Stretch" | string;
+  teaches: string;
+  reason: string;
+  estimatedMinutes: number;
+  completedAt: string | null;
+};
+
+export type StudyPlanVideo = {
+  title: string;
+  channel: string;
+  url: string;
+  reason: string;
+};
+
+export type TopicMicroLesson = {
+  coreIdea: string;
+  whenToUse: string;
+  commonTrap: string;
+  miniExample: string;
+  checklist: string[];
+};
+
+export type StudyPlanRecentVariety = {
+  windowSize: number;
+  avoidedTopics: string[];
+  topicMix: Array<{
+    topic: string;
+    count: number;
+  }>;
+  summary: string;
+};
+
+export type StudyPlanResponse = {
+  generatedAt: string;
+  date: string;
+  focusTopic: string;
+  focusSummary: string;
+  microLesson: TopicMicroLesson;
+  reason: string;
+  keyPoints: string[];
+  difficultyBand: string;
+  dataConfidence: "high" | "medium" | "low" | string;
+  recentVariety: StudyPlanRecentVariety;
+  selectionLogic: string[];
+  items: StudyPlanItem[];
+  videos: StudyPlanVideo[];
+  coachNotes: string[];
+};
+
+export type StudyPlanTopicResponse = {
+  generatedAt: string;
+  date: string;
+  focusTopic: string;
+  focusSummary: string;
+  microLesson: TopicMicroLesson;
+  reason: string;
+  keyPoints: string[];
+  difficultyBand: string;
+  dataConfidence: "high" | "medium" | "low" | string;
+  recentVariety: StudyPlanRecentVariety;
+  coachNotes: string[];
+  selectionLogic: string[];
+};
+
+export type StudyPlanQuestionsResponse = {
+  generatedAt: string;
+  date: string;
+  focusTopic: string;
+  difficultyBand: string;
+  recentVariety: StudyPlanRecentVariety;
+  selectionLogic: string[];
+  items: StudyPlanItem[];
+};
+
+export type StudyPlanVideosResponse = {
+  generatedAt: string;
+  date: string;
+  focusTopic: string;
+  videos: StudyPlanVideo[];
+};
+
+export type StudyPlanCompletionResponse = {
+  itemId: string;
+  completed: boolean;
+  completedAt: string | null;
+};
+
 export type RatingPoint = {
   label: string;
   rating: number;

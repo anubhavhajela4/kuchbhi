@@ -256,31 +256,35 @@ function TopicChecklistPanel({
         </div>
       </div>
       <div className="mt-4 grid gap-2 sm:grid-cols-2">
-        {items.map((item) => (
-          <div className="rounded-lg border border-white/10 bg-black/25 p-3" key={item.id}>
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-sm font-semibold">{item.label}</p>
-              <span className={`rounded-full px-2 py-1 font-mono text-[8px] uppercase ${topicStateClass(item.state)}`}>
-                {item.state}
-              </span>
-            </div>
-            <div className="mt-2 flex items-center justify-between gap-3">
-              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
-                <div
-                  className="h-full rounded-full"
-                  style={{
-                    width: `${Math.min(100, Math.max(6, ratioPercent(item.solved, Math.max(1, item.expected))))}%`,
-                    backgroundColor: topicStateColor(item.state, color),
-                  }}
-                />
+        {items.map((item) => {
+          const coverage = ratioPercent(item.solved, Math.max(1, item.expected));
+
+          return (
+            <div className="rounded-lg border border-white/10 bg-black/25 p-3" key={item.id}>
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-sm font-semibold">{item.label}</p>
+                <span className={`rounded-full px-2 py-1 font-mono text-[8px] uppercase ${topicStateClass(item.state)}`}>
+                  {topicStateLabel(item.state)}
+                </span>
               </div>
-              <span className="font-mono text-[9px] text-muted-foreground">
-                {item.solved}/{item.expected || "-"}
-              </span>
+              <div className="mt-2 flex items-center justify-between gap-3">
+                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/10">
+                  <div
+                    className="h-full rounded-full"
+                    style={{
+                      width: `${Math.min(100, Math.max(6, coverage))}%`,
+                      backgroundColor: topicStateColor(item.state, color),
+                    }}
+                  />
+                </div>
+                <span className="font-mono text-[9px] text-muted-foreground">
+                  {formatTopicCoverage(coverage)}
+                </span>
+              </div>
+              <p className="mt-2 font-mono text-[8px] uppercase text-muted-foreground">weight {item.weight}x</p>
             </div>
-            <p className="mt-2 font-mono text-[8px] uppercase text-muted-foreground">weight {item.weight}x</p>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
@@ -378,6 +382,24 @@ function topicStateColor(state: string, fallback: string) {
     default:
       return fallback;
   }
+}
+
+function topicStateLabel(state: string) {
+  switch (state) {
+    case "covered":
+      return "Strong";
+    case "watch":
+      return "Mid";
+    default:
+      return "Weak";
+  }
+}
+
+function formatTopicCoverage(value: number) {
+  if (value >= 100) {
+    return "100%+";
+  }
+  return `${Math.max(0, Math.round(value))}%`;
 }
 
 function ratioPercent(numerator: number, denominator: number) {

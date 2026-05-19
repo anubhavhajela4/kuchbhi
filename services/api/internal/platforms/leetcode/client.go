@@ -36,8 +36,9 @@ func (c *Client) FetchProfile(ctx context.Context, handle string) (*Profile, err
 	}
 
 	payload, err := c.doGraphQL(ctx, profileQuery, map[string]any{
-		"username":    handle,
-		"recentLimit": 50,
+		"username":      handle,
+		"recentLimit":   50,
+		"acceptedLimit": 1000,
 	})
 	if err != nil {
 		return nil, err

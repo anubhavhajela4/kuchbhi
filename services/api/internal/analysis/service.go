@@ -385,8 +385,9 @@ func buildExpectedTopicStrengths(aggregates map[string]*topicAggregate, expectat
 			continue
 		}
 
+		coverage := percent(item.solved, expectation.expected)
 		candidates = append(candidates, strengthCandidate{
-			signal: expectedTopicSignal(item, expectation, fmt.Sprintf("%s is above the expected evidence for this level: %d solved vs %d expected.", expectation.name, item.solved, expectation.expected)),
+			signal: expectedTopicSignal(item, expectation, fmt.Sprintf("%s coverage is about %s, which reads as a %s signal for this level.", expectation.name, CoverageText(coverage), CoverageBand(coverage))),
 			ratio:  ratio,
 		})
 	}
@@ -430,7 +431,8 @@ func buildExpectedTopicWeaknesses(aggregates map[string]*topicAggregate, expecta
 			continue
 		}
 
-		signal := expectedTopicSignal(item, expectation, fmt.Sprintf("%s is below the expected evidence for this level: %d solved vs %d expected.", expectation.name, solved, expectation.expected))
+		coveragePercent := percent(solved, expectation.expected)
+		signal := expectedTopicSignal(item, expectation, fmt.Sprintf("%s coverage is about %s, currently a %s signal for this level benchmark.", expectation.name, CoverageText(coveragePercent), CoverageBand(coveragePercent)))
 		candidates = append(candidates, weaknessCandidate{
 			signal:   signal,
 			coverage: coverage,
@@ -495,7 +497,8 @@ func buildFallbackTopicStrengths(aggregates map[string]*topicAggregate, expectat
 	strong := make([]TopicSignalDetail, 0, min(4, len(all)))
 	for _, item := range all[:min(4, len(all))] {
 		expectation := expected[strings.ToLower(item.name)]
-		strong = append(strong, expectedTopicSignal(item, expectation, fmt.Sprintf("%s is the strongest core-topic evidence available: %d solved vs %d expected.", item.name, item.solved, expectation.expected)))
+		coverage := percent(item.solved, expectation.expected)
+		strong = append(strong, expectedTopicSignal(item, expectation, fmt.Sprintf("%s has the strongest core-topic evidence available at about %s coverage, a %s signal.", item.name, CoverageText(coverage), CoverageBand(coverage))))
 	}
 
 	return strong

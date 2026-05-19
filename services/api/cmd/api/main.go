@@ -14,11 +14,12 @@ import (
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/analysis"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/auth"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/bootstrap"
-	"github.com/anubhavhajela4/kuchbhi/services/api/internal/config"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/comparison"
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/config"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/dashboard"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/db"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/db/generated"
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/planner"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/platforms/codechef"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/platforms/codeforces"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/platforms/leetcode"
@@ -85,7 +86,9 @@ func main() {
 	codechefClient.SetProblemRatingEnrichmentEnabled(cfg.CodeChefDifficultyEnrichmentEnabled)
 
 	analysisService := analysis.NewService(analysisRepository, coachProvider).WithLogger(logger)
-	
+	plannerRepository := planner.NewRepository(dbPool)
+	plannerService := planner.NewService(analysisService, plannerRepository)
+
 	comparisonService := comparison.NewService(analysisService, compCoachProvider, leetcodeClient, codeforcesClient, codechefClient)
 	comparisonHandler := comparison.NewHandler(dbPool, comparisonService)
 
@@ -105,6 +108,7 @@ func main() {
 			AuthService:     authService,
 			Dashboard:       dashboardService,
 			OAuthService:    oauthService,
+			Planner:         plannerService,
 			ProfilesService: profileService,
 			Sync:            syncService,
 		}),
