@@ -84,7 +84,7 @@ jobs:
             git reset --hard origin/main
 
             cd services/api
-            go build -o api-server ./cmd/api
+            /usr/local/go/bin/go build -o api-server ./cmd/api
 
             sudo systemctl restart kuchbhi
             sudo systemctl status kuchbhi --no-pager
