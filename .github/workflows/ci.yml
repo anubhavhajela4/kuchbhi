@@ -2,9 +2,9 @@ name: CI Pipeline
 
 on:
   push:
-    branches: [ "main", "dev" ]
+    branches: ["main", "dev"]
   pull_request:
-    branches: [ "main", "dev" ]
+    branches: ["main", "dev"]
 
 jobs:
   build-and-test-api:
@@ -13,25 +13,25 @@ jobs:
     defaults:
       run:
         working-directory: ./services/api
-    
+
     steps:
-    - uses: actions/checkout@v4
-    
-    - name: Set up Go
-      uses: actions/setup-go@v5
-      with:
-        go-version-file: services/api/go.mod
-        cache: true
-        cache-dependency-path: services/api/go.sum
-        
-    - name: Install dependencies
-      run: go mod download
-      
-    - name: Build
-      run: go build -v ./...
-      
-    - name: Test
-      run: go test -v ./...
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: services/api/go.mod
+          cache: true
+          cache-dependency-path: services/api/go.sum
+
+      - name: Install dependencies
+        run: go mod download
+
+      - name: Build
+        run: go build -v ./...
+
+      - name: Test
+        run: go test -v ./...
 
   build-and-lint-web:
     name: Build and Lint Next.js Frontend
@@ -40,87 +40,51 @@ jobs:
       NEXT_PUBLIC_API_BASE_URL: "https://cp-journey.duckdns.org"
 
     steps:
-    - uses: actions/checkout@v4
-    
-    - name: Install pnpm
-      uses: pnpm/action-setup@v3
-      with:
-        version: 9.15.0
-        
-    - name: Set up Node.js
-      uses: actions/setup-node@v4
-      with:
-        node-version: '20'
-        cache: 'pnpm'
-        
-    - name: Install dependencies
-      run: pnpm install
-      
-    - name: Lint
-      run: pnpm run lint:web
-      
-    - name: Build
-      run: pnpm run build:web
+      - uses: actions/checkout@v4
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v3
+        with:
+          version: 9.15.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install
+
+      - name: Lint
+        run: pnpm run lint:web
+
+      - name: Build
+        run: pnpm run build:web
 
   deploy-api:
     name: Deploy Go API to AWS EC2
     needs: [build-and-test-api, build-and-lint-web]
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    
+
     steps:
-    - uses: actions/checkout@v4
-    
-    - name: Set up Go
-      uses: actions/setup-go@v5
-      with:
-        go-version-file: services/api/go.mod
-        
-    - name: Build API Binary
-      working-directory: ./services/api
-      run: |
-        go mod download
-        GOOS=linux GOARCH=amd64 go build -o api-server ./cmd/api
-        
-    - name: Copy Binary to EC2
-      uses: appleboy/scp-action@master
-      with:
-        host: ${{ secrets.EC2_HOST }}
-        username: ubuntu
-        key: ${{ secrets.EC2_SSH_KEY }}
-        source: "services/api/api-server"
-        target: "/home/ubuntu/kuchbhi/"
-        
-    - name: SSH and Restart Service
-      uses: appleboy/ssh-action@v1.0.3
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      with:
-        host: ${{ secrets.EC2_HOST }}
-        username: ubuntu
-        key: ${{ secrets.EC2_SSH_KEY }}
-        envs: GITHUB_TOKEN
-        script: |
-          cd ~/kuchbhi
-          # Discard any manual uncommitted changes on the server
-          git reset --hard HEAD
-          
-          # Ensure we are on the branch that triggered this deployment (dev or main)
-          git checkout ${GITHUB_REF_NAME}
-          
-          # Pull the exact branch using the token
-          git pull https://x-access-token:${GITHUB_TOKEN}@github.com/${{ github.repository }}.git ${GITHUB_REF_NAME}
-          
-          cd services/api
-          chmod +x ./api-server
+      - name: Deploy to EC2
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ubuntu
+          key: ${{ secrets.EC2_SSH_KEY }}
+          script: |
+            set -e
 
-          # Safely kill any old processes
-          pkill -f "api-server" || true
-          pkill -f "go run ./cmd/api" || true
-          sleep 2
+            cd ~/kuchbhi
 
-          # Start the compiled binary and fully detach it from the SSH session
-          # Using a subshell and redirecting everything prevents the SSH action from hanging
-          (nohup ./api-server > server.log 2>&1 &) > /dev/null 2>&1
-          echo "Deployment complete!"
-          exit 0
+            git fetch origin
+            git reset --hard origin/main
+
+            cd services/api
+            /usr/local/go/bin/go build -o api-server ./cmd/api
+
+            sudo systemctl restart kuchbhi
+            sudo systemctl status kuchbhi --no-pager
