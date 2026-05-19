@@ -1,5 +1,5 @@
 -- +goose Up
-CREATE TABLE platform_activity_summaries (
+CREATE TABLE IF NOT EXISTS platform_activity_summaries (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   connected_profile_id UUID NOT NULL REFERENCES connected_profiles(id) ON DELETE CASCADE,
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -16,7 +16,7 @@ CREATE TABLE platform_activity_summaries (
   UNIQUE (user_id, platform)
 );
 
-CREATE INDEX platform_activity_summaries_user_id_idx ON platform_activity_summaries(user_id);
+CREATE INDEX IF NOT EXISTS platform_activity_summaries_user_id_idx ON platform_activity_summaries(user_id);
 
 -- +goose Down
 DROP TABLE IF EXISTS platform_activity_summaries;

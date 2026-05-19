@@ -84,6 +84,20 @@ jobs:
             git reset --hard origin/main
 
             cd services/api
+
+            set -a
+            if [ -f ../../.env ]; then
+              . ../../.env
+            fi
+            set +a
+
+            if [ -z "${DATABASE_URL:-}" ]; then
+              echo "DATABASE_URL is required to run migrations"
+              exit 1
+            fi
+
+            /usr/local/go/bin/go run github.com/pressly/goose/v3/cmd/goose@v3.27.1 -dir migrations postgres "$DATABASE_URL" up
+
             /usr/local/go/bin/go build -o api-server ./cmd/api
 
             sudo systemctl restart kuchbhi

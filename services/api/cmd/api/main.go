@@ -24,6 +24,7 @@ import (
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/platforms/codeforces"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/platforms/leetcode"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/profiles"
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/queue"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/server"
 	profilesync "github.com/anubhavhajela4/kuchbhi/services/api/internal/sync"
 )
@@ -88,6 +89,7 @@ func main() {
 	analysisService := analysis.NewService(analysisRepository, coachProvider).WithLogger(logger)
 	plannerRepository := planner.NewRepository(dbPool)
 	plannerService := planner.NewService(analysisService, plannerRepository)
+	syncQueueRepository := queue.NewRepository(dbPool)
 
 	comparisonService := comparison.NewService(analysisService, compCoachProvider, leetcodeClient, codeforcesClient, codechefClient)
 	comparisonHandler := comparison.NewHandler(dbPool, comparisonService)
@@ -110,6 +112,7 @@ func main() {
 			OAuthService:    oauthService,
 			Planner:         plannerService,
 			ProfilesService: profileService,
+			SyncQueue:       syncQueueRepository,
 			Sync:            syncService,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,

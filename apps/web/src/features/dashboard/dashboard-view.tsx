@@ -1,12 +1,15 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import type { FormEvent, ReactNode } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { KineticLoader } from "@/components/kinetic-loader";
 import {
   ArrowRight,
   CheckCircle2,
   Clock3,
+  CreditCard,
   Plus,
   RefreshCw,
   Settings2,
@@ -21,21 +24,26 @@ import {
   platformSecondaryColors,
 } from "@/features/dashboard/constants";
 import { useDashboardData } from "@/features/dashboard/use-dashboard-data";
+import { FlexCardOverlay } from "@/features/flex-card/flex-card";
+import { apiGet } from "@/lib/api";
 import type {
   ActivityPoint,
   ConnectedProfile,
   DashboardResponse,
+  FlexCard,
+  FlexCardResponse,
   Platform,
   PlatformSolved,
   RatingPoint,
   TopicRadarPoint,
 } from "@/types/api";
-import { useEffect, useState } from "react";
 
 const ratingPlatforms = ["leetcode", "codeforces", "codechef"] satisfies Platform[];
 const profilePlatforms = ["codeforces", "leetcode", "codechef"] satisfies Platform[];
 
 export function DashboardView() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [profilePlatform, setProfilePlatform] = useState<Platform>("leetcode");
   const [profileHandle, setProfileHandle] = useState("");
@@ -45,6 +53,10 @@ export function DashboardView() {
     codechef: "",
   });
   const [ratingPlatform, setRatingPlatform] = useState<Platform>("leetcode");
+  const [flexCard, setFlexCard] = useState<FlexCard | null>(null);
+  const [flexCardOpen, setFlexCardOpen] = useState(false);
+  const [flexCardLoading, setFlexCardLoading] = useState(false);
+  const [flexCardError, setFlexCardError] = useState<string | null>(null);
   const {
     dashboard,
     loading,
@@ -61,6 +73,7 @@ export function DashboardView() {
 
   const selectedRatingHistory =
     dashboard.ratingHistoryByPlatform[ratingPlatform] ?? [];
+  const openFlexFromRoute = searchParams.get("flex") === "card";
 
   useEffect(() => {
     if (selectedRatingHistory.length > 0) {
@@ -74,6 +87,50 @@ export function DashboardView() {
       setRatingPlatform(firstPlatformWithRating);
     }
   }, [dashboard.ratingHistoryByPlatform, ratingPlatform, selectedRatingHistory.length]);
+
+  useEffect(() => {
+    if (searchParams.get("settings") !== "profiles") {
+      return;
+    }
+
+    const firstProfile = profiles[0];
+    if (firstProfile) {
+      setProfilePlatform(firstProfile.platform);
+      setProfileHandle(firstProfile.handle);
+    }
+    setSettingsOpen(true);
+  }, [profiles, searchParams]);
+
+  const openFlexCard = useCallback(async () => {
+    setFlexCardOpen(true);
+    setFlexCardLoading(true);
+    setFlexCardError(null);
+
+    try {
+      const response = await apiGet<FlexCardResponse>("/flex-card");
+      setFlexCard(response.card);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to generate flex card";
+      setFlexCardError(message);
+    } finally {
+      setFlexCardLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (loading || profiles.length === 0 || !openFlexFromRoute || flexCardOpen || flexCardLoading) {
+      return;
+    }
+
+    void openFlexCard();
+  }, [
+    flexCardLoading,
+    flexCardOpen,
+    loading,
+    openFlexCard,
+    openFlexFromRoute,
+    profiles.length,
+  ]);
 
   function selectProfilePlatform(nextPlatform: Platform) {
     const existingProfile = profiles.find((profile) => profile.platform === nextPlatform);
@@ -94,6 +151,20 @@ export function DashboardView() {
   async function handleOnboardingSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     await saveProfiles(onboardingHandles);
+  }
+
+  function closeProfileSettings() {
+    setSettingsOpen(false);
+    if (searchParams.get("settings") === "profiles") {
+      router.replace("/dashboard", { scroll: false });
+    }
+  }
+
+  function closeFlexCard() {
+    setFlexCardOpen(false);
+    if (openFlexFromRoute) {
+      router.replace("/dashboard", { scroll: false });
+    }
   }
 
   if (loading) {
@@ -318,6 +389,8 @@ export function DashboardView() {
         <Endpoint label="Profiles" value="GET /profiles" />
         <Endpoint label="Create LC" value="POST /profiles/leetcode" />
         <Endpoint label="Sync LC" value="POST /profiles/leetcode/sync" />
+        <Endpoint label="Sync status" value="GET /sync-jobs/{jobID}" />
+        <Endpoint label="Flex card" value="GET /flex-card" />
         <Endpoint label="Create CF" value="POST /profiles/codeforces" />
         <Endpoint label="Sync CF" value="POST /profiles/codeforces/sync" />
         <Endpoint label="Create CC" value="POST /profiles/codechef" />
@@ -330,8 +403,12 @@ export function DashboardView() {
     <ProfileSettingsSidebar
       currentHandle={profileHandle}
       currentPlatform={profilePlatform}
-      onClose={() => setSettingsOpen(false)}
+      onClose={closeProfileSettings}
       onHandleChange={setProfileHandle}
+      onOpenFlexCard={() => {
+        setSettingsOpen(false);
+        void openFlexCard();
+      }}
       onPlatformChange={selectProfilePlatform}
       onRemove={removeProfile}
       onSubmit={handleSaveProfile}
@@ -340,6 +417,14 @@ export function DashboardView() {
       submitting={submittingProfile}
       syncMessage={syncMessage}
     />
+    {flexCardOpen ? (
+      <FlexCardOverlay
+        card={flexCard}
+        error={flexCardError}
+        loading={flexCardLoading}
+        onClose={closeFlexCard}
+      />
+    ) : null}
   </div>
 );
 }
@@ -369,7 +454,7 @@ function OnboardingProfiles({
           Connect your coding handles before opening the dashboard.
         </h1>
         <p className="mt-4 max-w-2xl text-sm leading-7 text-muted-foreground">
-          Add the handles you want to track. The dashboard will unlock after at least one platform is connected, and sync can run for every connected profile from the dashboard settings.
+          Add the handles you want to track. The dashboard will unlock after at least one platform is connected, and initial sync will be queued automatically.
         </p>
 
         <form className="mt-6 space-y-4" onSubmit={onSubmit}>
@@ -483,7 +568,7 @@ function CurrentRatingsPanel({
             className={`h-3.5 w-3.5 transition-transform ${syncingProfile === "all" ? "animate-spin" : ""}`}
             aria-hidden="true"
           />
-          {syncingProfile === "all" ? "Syncing..." : "Sync all"}
+          {syncingProfile === "all" ? "Queueing..." : "Queue sync"}
         </button>
         <button
           className="flex h-10 flex-1 items-center justify-center gap-2 rounded-md border border-white/10 bg-white/[0.03] px-3 text-xs font-semibold text-primary"
@@ -612,6 +697,7 @@ function ProfileSettingsSidebar({
   currentPlatform,
   onClose,
   onHandleChange,
+  onOpenFlexCard,
   onPlatformChange,
   onRemove,
   onSubmit,
@@ -624,6 +710,7 @@ function ProfileSettingsSidebar({
   currentPlatform: Platform;
   onClose: () => void;
   onHandleChange: (handle: string) => void;
+  onOpenFlexCard: () => void;
   onPlatformChange: (platform: Platform) => void;
   onRemove: (profile: ConnectedProfile) => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
@@ -725,6 +812,18 @@ function ProfileSettingsSidebar({
             {syncMessage}
           </p>
         ) : null}
+
+        <button
+          className="mt-4 flex w-full items-center justify-between gap-3 rounded-lg border border-primary/20 bg-primary/10 px-4 py-3 text-sm font-semibold text-primary transition hover:border-primary/40 hover:bg-primary/15"
+          onClick={onOpenFlexCard}
+          type="button"
+        >
+          <span className="flex items-center gap-2">
+            <CreditCard className="h-4 w-4" aria-hidden="true" />
+            Generate flex card
+          </span>
+          <ArrowRight className="h-4 w-4" aria-hidden="true" />
+        </button>
 
         <div className="mt-5 space-y-3">
           {profiles.map((profile) => (
