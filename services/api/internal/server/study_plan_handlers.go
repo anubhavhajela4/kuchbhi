@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/auth"
 	"github.com/go-chi/chi/v5"
@@ -77,6 +78,35 @@ func handleStudyPlanVideos(deps Dependencies) http.HandlerFunc {
 		if err != nil {
 			deps.Logger.Error("failed to build study plan videos", "error", err, "userID", userID)
 			respondError(w, http.StatusInternalServerError, "failed to load study plan videos")
+			return
+		}
+
+		respondJSON(w, http.StatusOK, result)
+	}
+}
+
+func handleStudyPlanHistory(deps Dependencies) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if deps.Planner == nil {
+			respondError(w, http.StatusInternalServerError, "study plan service is not configured")
+			return
+		}
+
+		days := 7
+		if rawDays := r.URL.Query().Get("days"); rawDays != "" {
+			parsed, err := strconv.Atoi(rawDays)
+			if err != nil || parsed <= 0 || parsed > 30 {
+				respondError(w, http.StatusBadRequest, "days must be between 1 and 30")
+				return
+			}
+			days = parsed
+		}
+
+		userID, _ := auth.UserIDFromContext(r.Context())
+		result, err := deps.Planner.History(r.Context(), userID, days)
+		if err != nil {
+			deps.Logger.Error("failed to load study plan history", "error", err, "userID", userID)
+			respondError(w, http.StatusInternalServerError, "failed to load study plan history")
 			return
 		}
 

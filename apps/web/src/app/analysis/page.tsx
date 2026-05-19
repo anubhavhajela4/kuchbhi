@@ -1,13 +1,15 @@
-import { AppNavbar } from "@/components/app-navbar";
+import { Suspense } from "react";
+
+import { AppShell } from "@/components/app-shell";
+import { KineticLoader } from "@/components/kinetic-loader";
 import { AnalysisView } from "@/features/analysis/analysis-view";
 
 export default function AnalysisPage() {
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <AppNavbar />
-      <div className="mx-auto max-w-6xl px-5 py-6">
+    <AppShell>
+      <Suspense fallback={<KineticLoader />}>
         <AnalysisView />
-      </div>
-    </div>
+      </Suspense>
+    </AppShell>
   );
 }

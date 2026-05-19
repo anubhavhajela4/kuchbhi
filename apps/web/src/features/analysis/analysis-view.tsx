@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
@@ -18,7 +19,7 @@ import {
 } from "lucide-react";
 
 import { KineticLoader } from "@/components/kinetic-loader";
-import { FlexCardOverlay } from "@/features/analysis/flex-card";
+import { FlexCardOverlay } from "@/features/flex-card/flex-card";
 import { CodeforcesFocusSection, LeetCodeFocusSection } from "@/features/analysis/mode-focus-section";
 import { platformColors, platformLabels } from "@/features/dashboard/constants";
 import { apiGet } from "@/lib/api";
@@ -59,11 +60,14 @@ const analysisRouteByMode: Record<AnalysisMode, string> = {
 };
 
 export function AnalysisView({ mode = "all" }: { mode?: AnalysisMode }) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const [analysis, setAnalysis] = useState<ProfileAnalysisResponse | null>(null);
   const [selectedTopic, setSelectedTopic] = useState<SelectedTopicSignal | null>(null);
   const [showFlexCard, setShowFlexCard] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const openFlexFromRoute = searchParams.get("flex") === "1";
 
   useEffect(() => {
     async function loadAnalysis() {
@@ -85,6 +89,12 @@ export function AnalysisView({ mode = "all" }: { mode?: AnalysisMode }) {
 
     void loadAnalysis();
   }, [mode]);
+
+  useEffect(() => {
+    if (!loading && analysis && openFlexFromRoute) {
+      setShowFlexCard(true);
+    }
+  }, [analysis, loading, openFlexFromRoute]);
 
   const totalDifficulty = useMemo(() => {
     if (!analysis) return 0;
@@ -115,6 +125,13 @@ export function AnalysisView({ mode = "all" }: { mode?: AnalysisMode }) {
     );
   }
 
+  function closeFlexCard() {
+    setShowFlexCard(false);
+    if (openFlexFromRoute) {
+      router.replace(analysisRouteByMode[mode], { scroll: false });
+    }
+  }
+
   return (
     <main className="min-h-screen bg-background text-foreground">
       <section className="border-b border-white/10 bg-[linear-gradient(135deg,rgba(47,217,244,0.16),rgba(5,5,5,0.96)_38%,rgba(221,183,255,0.12))] px-5 py-5">
@@ -143,7 +160,7 @@ export function AnalysisView({ mode = "all" }: { mode?: AnalysisMode }) {
       </section>
 
       {showFlexCard ? (
-        <FlexCardOverlay card={analysis.flexCard} onClose={() => setShowFlexCard(false)} />
+        <FlexCardOverlay card={analysis.flexCard} onClose={closeFlexCard} />
       ) : null}
 
       <section className="mx-auto grid max-w-7xl gap-6 px-5 py-6">

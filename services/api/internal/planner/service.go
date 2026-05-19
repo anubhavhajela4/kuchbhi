@@ -19,6 +19,9 @@ type Analyzer interface {
 }
 
 type PracticeRepository interface {
+	LoadPlanSnapshot(ctx context.Context, userID string, planDate string) (*Plan, error)
+	LoadPlanSnapshotsBefore(ctx context.Context, userID string, beforeDate string, limit int) ([]*Plan, error)
+	StorePlanSnapshot(ctx context.Context, userID string, plan *Plan) error
 	LoadPracticeContext(ctx context.Context, userID string, limit int) (PracticeContext, error)
 	LoadStoredProblemCandidates(ctx context.Context, userID string, topics []string, low int, high int, limit int) ([]problemCandidate, error)
 	LoadCompletions(ctx context.Context, userID string, planDate string) (map[string]*time.Time, error)
@@ -106,6 +109,29 @@ type VideosRecommendation struct {
 
 type CompletionUpdate struct {
 	ItemID      string  `json:"itemId"`
+	Completed   bool    `json:"completed"`
+	CompletedAt *string `json:"completedAt"`
+}
+
+type HistoryResponse struct {
+	Days []HistoryDay `json:"days"`
+}
+
+type HistoryDay struct {
+	Date           string        `json:"date"`
+	FocusTopic     string        `json:"focusTopic"`
+	CompletedCount int           `json:"completedCount"`
+	TotalCount     int           `json:"totalCount"`
+	Items          []HistoryItem `json:"items"`
+}
+
+type HistoryItem struct {
+	ID          string  `json:"id"`
+	Title       string  `json:"title"`
+	Platform    string  `json:"platform"`
+	Topic       string  `json:"topic"`
+	Stage       string  `json:"stage"`
+	URL         string  `json:"url"`
 	Completed   bool    `json:"completed"`
 	CompletedAt *string `json:"completedAt"`
 }
@@ -202,6 +228,36 @@ func (s *Service) Videos(ctx context.Context, userID string) (*VideosRecommendat
 	}, nil
 }
 
+func (s *Service) History(ctx context.Context, userID string, days int) (*HistoryResponse, error) {
+	if days <= 0 || days > 30 {
+		days = 7
+	}
+	if s == nil || s.repository == nil {
+		return &HistoryResponse{Days: []HistoryDay{}}, nil
+	}
+
+	today := s.currentTime().Format("2006-01-02")
+	plans, err := s.repository.LoadPlanSnapshotsBefore(ctx, userID, today, days)
+	if err != nil {
+		return nil, err
+	}
+
+	history := make([]HistoryDay, 0, len(plans))
+	for _, plan := range plans {
+		if plan == nil {
+			continue
+		}
+		completions, err := s.repository.LoadCompletions(ctx, userID, plan.Date)
+		if err != nil {
+			return nil, fmt.Errorf("load study plan history completions: %w", err)
+		}
+		applyCompletions(plan, completions)
+		history = append(history, historyDayFromPlan(plan))
+	}
+
+	return &HistoryResponse{Days: history}, nil
+}
+
 func (s *Service) SetCompletion(ctx context.Context, userID string, itemID string, completed bool) (*CompletionUpdate, error) {
 	if s == nil || s.repository == nil {
 		return &CompletionUpdate{ItemID: itemID, Completed: completed}, nil
@@ -233,6 +289,22 @@ func (s *Service) currentPlan(ctx context.Context, userID string) (*Plan, error)
 		return cached, nil
 	}
 
+	if s.repository != nil {
+		snapshot, err := s.repository.LoadPlanSnapshot(ctx, userID, now.Format("2006-01-02"))
+		if err != nil {
+			return nil, fmt.Errorf("load study plan snapshot: %w", err)
+		}
+		if snapshot != nil {
+			completions, err := s.repository.LoadCompletions(ctx, userID, snapshot.Date)
+			if err != nil {
+				return nil, fmt.Errorf("load study plan completions: %w", err)
+			}
+			applyCompletions(snapshot, completions)
+			s.storeCachedPlan(userID, now, snapshot)
+			return snapshot, nil
+		}
+	}
+
 	result, err := s.analyzer.GetProfileAnalysis(ctx, userID, "all")
 	if err != nil {
 		return nil, fmt.Errorf("load analysis for study plan: %w", err)
@@ -262,6 +334,9 @@ func (s *Service) currentPlan(ctx context.Context, userID string) (*Plan, error)
 
 	plan := buildPlanWithPractice(result, userID, now, practice, storedCandidates)
 	if s.repository != nil {
+		if err := s.repository.StorePlanSnapshot(ctx, userID, plan); err != nil {
+			return nil, fmt.Errorf("store study plan snapshot: %w", err)
+		}
 		completions, err := s.repository.LoadCompletions(ctx, userID, plan.Date)
 		if err != nil {
 			return nil, fmt.Errorf("load study plan completions: %w", err)
@@ -301,7 +376,7 @@ func (s *Service) storeCachedPlan(userID string, now time.Time, plan *Plan) {
 	key := planCacheKey(userID, now)
 	s.cacheMu.Lock()
 	defer s.cacheMu.Unlock()
-	s.cache[key] = cachedPlan{expiresAt: now.Add(45 * time.Second), plan: plan}
+	s.cache[key] = cachedPlan{expiresAt: now.Add(15 * time.Minute), plan: plan}
 }
 
 func (s *Service) invalidateCachedPlan(userID string, now time.Time) {
@@ -316,6 +391,32 @@ func (s *Service) invalidateCachedPlan(userID string, now time.Time) {
 
 func planCacheKey(userID string, now time.Time) string {
 	return userID + ":" + now.Format("2006-01-02")
+}
+
+func historyDayFromPlan(plan *Plan) HistoryDay {
+	day := HistoryDay{
+		Date:       plan.Date,
+		FocusTopic: plan.FocusTopic,
+		TotalCount: len(plan.Items),
+		Items:      make([]HistoryItem, 0, len(plan.Items)),
+	}
+	for _, item := range plan.Items {
+		completed := item.CompletedAt != nil
+		if completed {
+			day.CompletedCount++
+		}
+		day.Items = append(day.Items, HistoryItem{
+			ID:          item.ID,
+			Title:       item.Title,
+			Platform:    item.Platform,
+			Topic:       item.Topic,
+			Stage:       item.Stage,
+			URL:         item.URL,
+			Completed:   completed,
+			CompletedAt: item.CompletedAt,
+		})
+	}
+	return day
 }
 
 type topicFocus struct {

@@ -18,6 +18,7 @@ import (
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/dashboard"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/planner"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/profiles"
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/queue"
 	profilesync "github.com/anubhavhajela4/kuchbhi/services/api/internal/sync"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -37,6 +38,7 @@ type Dependencies struct {
 	OAuthService    *auth.OAuthService
 	Planner         *planner.Service
 	ProfilesService *profiles.Service
+	SyncQueue       *queue.Repository
 	Sync            *profilesync.Service
 }
 
@@ -92,7 +94,9 @@ func NewRouter(deps Dependencies) http.Handler {
 		r.Patch("/profiles/leetcode", handleUpdateLeetCodeProfile(deps))
 		r.Delete("/profiles/leetcode", handleDeleteLeetCodeProfile(deps))
 		r.Post("/profiles/leetcode/sync", handleSyncLeetCodeProfile(deps))
+		r.Get("/sync-jobs/{jobID}", handleGetSyncJob(deps))
 		r.Get("/analysis/profile", handleProfileAnalysis(deps))
+		r.Get("/flex-card", handleFlexCard(deps))
 		r.Get("/analysis/codeforces/tags", handleCodeforcesTags(deps))
 		r.Get("/analysis/codeforces/solved-problems", handleCodeforcesSolvedProblems(deps))
 		r.Get("/analysis/codeforces/summary", handleCodeforcesSummary(deps))
@@ -101,6 +105,7 @@ func NewRouter(deps Dependencies) http.Handler {
 		r.Get("/study-plan/topic", handleStudyPlanTopic(deps))
 		r.Get("/study-plan/questions", handleStudyPlanQuestions(deps))
 		r.Get("/study-plan/videos", handleStudyPlanVideos(deps))
+		r.Get("/study-plan/history", handleStudyPlanHistory(deps))
 		r.Patch("/study-plan/questions/{itemID}/completion", handleStudyPlanCompletion(deps))
 	})
 

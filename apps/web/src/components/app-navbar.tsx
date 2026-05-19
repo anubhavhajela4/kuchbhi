@@ -1,6 +1,18 @@
+"use client";
+
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 
 export function AppNavbar() {
+  const pathname = usePathname();
+
+  const linkClass = (href: string) => {
+    const isActive =
+      pathname === href || (href !== "/" && pathname.startsWith(`${href}/`));
+
+    return isActive ? "text-primary" : "hover:text-primary";
+  };
+
   return (
     <header className="sticky top-0 z-30 border-b border-white/10 bg-background/80 backdrop-blur-xl">
       <div className="mx-auto flex min-h-16 max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-3">
@@ -8,16 +20,16 @@ export function AppNavbar() {
           CODEPULSE
         </Link>
         <nav className="flex flex-wrap items-center gap-4 text-xs font-semibold text-muted-foreground">
-          <Link href="/dashboard" className="hover:text-primary">
+          <Link href="/dashboard" className={linkClass("/dashboard")}>
             Dashboard
           </Link>
-          <Link href="/analysis" className="hover:text-primary">
+          <Link href="/analysis" className={linkClass("/analysis")}>
             Analysis
           </Link>
-          <Link href="/compare" className="text-primary flex items-center gap-1">
+          <Link href="/compare" className={linkClass("/compare")}>
             Compare
           </Link>
-          <Link href="/study-plan" className="hover:text-primary">
+          <Link href="/study-plan" className={linkClass("/study-plan")}>
             Study Plan
           </Link>
           <Link href="/" className="rounded-md border border-white/10 px-3 py-2 hover:text-primary">

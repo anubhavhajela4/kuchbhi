@@ -22,6 +22,10 @@ type Config struct {
 	OpenRouterAPIKey                    string
 	AIModel                             string
 	CodeChefDifficultyEnrichmentEnabled bool
+	DailySchedulerEnabled               bool
+	DailySchedulerTime                  string
+	DailySchedulerLocation              string
+	DailySchedulerRunOnStart            bool
 }
 
 func Load() Config {
@@ -45,6 +49,10 @@ func Load() Config {
 		OpenRouterAPIKey:                    env("OPENROUTER_API_KEY", ""),
 		AIModel:                             env("AI_MODEL", "openrouter/auto:free"),
 		CodeChefDifficultyEnrichmentEnabled: envBool("CODECHEF_DIFFICULTY_ENRICHMENT_ENABLED", false),
+		DailySchedulerEnabled:               envBool("DAILY_SCHEDULER_ENABLED", true),
+		DailySchedulerTime:                  env("DAILY_SCHEDULER_TIME", "03:00"),
+		DailySchedulerLocation:              env("DAILY_SCHEDULER_LOCATION", "Asia/Kolkata"),
+		DailySchedulerRunOnStart:            envBool("DAILY_SCHEDULER_RUN_ON_START", false),
 	}
 }
 
