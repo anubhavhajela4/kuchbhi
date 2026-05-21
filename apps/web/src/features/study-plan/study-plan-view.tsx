@@ -19,13 +19,14 @@ import { platformColors, platformLabels } from "@/features/dashboard/constants";
 import { apiGet, apiPatch } from "@/lib/api";
 import type {
   StudyPlanCompletionResponse,
+  StudyPlanHistoryDay,
+  StudyPlanHistoryResponse,
   StudyPlanItem,
-  StudyPlanQuestionsResponse,
   StudyPlanResponse,
-  StudyPlanTopicResponse,
   StudyPlanVideo,
-  StudyPlanVideosResponse,
 } from "@/types/api";
+
+type StudyPlanTab = "today" | "history";
 
 const emptyPlan: StudyPlanResponse = {
   generatedAt: "",
@@ -57,6 +58,8 @@ const emptyPlan: StudyPlanResponse = {
 
 export function StudyPlanView() {
   const [plan, setPlan] = useState<StudyPlanResponse | null>(null);
+  const [history, setHistory] = useState<StudyPlanHistoryDay[]>([]);
+  const [activeTab, setActiveTab] = useState<StudyPlanTab>("today");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -67,12 +70,12 @@ export function StudyPlanView() {
       try {
         setLoading(true);
         setError(null);
-        const [topic, questions, videos] = await Promise.all([
-          apiGet<StudyPlanTopicResponse>("/study-plan/topic"),
-          apiGet<StudyPlanQuestionsResponse>("/study-plan/questions"),
-          apiGet<StudyPlanVideosResponse>("/study-plan/videos"),
+        const [today, past] = await Promise.all([
+          apiGet<StudyPlanResponse>("/study-plan/today"),
+          apiGet<StudyPlanHistoryResponse>("/study-plan/history?days=7"),
         ]);
-        setPlan(composePlan(topic, questions, videos));
+        setPlan(today);
+        setHistory(past.days);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to load study plan");
         setPlan(null);
@@ -182,49 +185,32 @@ export function StudyPlanView() {
               <SignalCard color="#ffb454" label="Confidence" value={safePlan.dataConfidence} detail="Based on synced evidence" />
             </div>
 
-            <div className="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(340px,0.85fr)] xl:items-start">
-              <div className="grid gap-4">
-                <RecommendedQuestionsPanel
-                  completedCount={completedCount}
-                  items={safePlan.items}
-                  onToggleCompletion={toggleCompletion}
-                  updatingItemID={updatingItemID}
-                />
-                <VideoPanel videos={safePlan.videos} />
+            <StudyPlanTabs activeTab={activeTab} historyCount={history.length} onChange={setActiveTab} />
+
+            {activeTab === "today" ? (
+              <div className="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(340px,0.85fr)] xl:items-start">
+                <div className="grid gap-4">
+                  <RecommendedQuestionsPanel
+                    completedCount={completedCount}
+                    items={safePlan.items}
+                    onToggleCompletion={toggleCompletion}
+                    updatingItemID={updatingItemID}
+                  />
+                  <VideoPanel videos={safePlan.videos} />
+                </div>
+                <div className="grid gap-4 xl:sticky xl:top-5">
+                  <TopicBriefPanel plan={safePlan} />
+                  <CoachNotesPanel notes={safePlan.coachNotes} />
+                </div>
               </div>
-              <div className="grid gap-4 xl:sticky xl:top-5">
-                <TopicBriefPanel plan={safePlan} />
-                <CoachNotesPanel notes={safePlan.coachNotes} />
-              </div>
-            </div>
+            ) : (
+              <StudyPlanHistoryPanel days={history} />
+            )}
           </>
         )}
       </section>
     </main>
   );
-}
-
-function composePlan(
-  topic: StudyPlanTopicResponse,
-  questions: StudyPlanQuestionsResponse,
-  videos: StudyPlanVideosResponse,
-): StudyPlanResponse {
-  return {
-    generatedAt: topic.generatedAt || questions.generatedAt || videos.generatedAt,
-    date: topic.date || questions.date || videos.date,
-    focusTopic: topic.focusTopic || questions.focusTopic || videos.focusTopic,
-    focusSummary: topic.focusSummary,
-    microLesson: topic.microLesson,
-    reason: topic.reason,
-    keyPoints: topic.keyPoints,
-    difficultyBand: questions.difficultyBand || topic.difficultyBand,
-    dataConfidence: topic.dataConfidence,
-    recentVariety: questions.recentVariety ?? topic.recentVariety,
-    selectionLogic: questions.selectionLogic.length ? questions.selectionLogic : topic.selectionLogic,
-    items: questions.items,
-    videos: videos.videos,
-    coachNotes: topic.coachNotes,
-  };
 }
 
 function HeroPlanCard({
@@ -253,6 +239,112 @@ function HeroPlanCard({
         </p>
       </div>
     </div>
+  );
+}
+
+function StudyPlanTabs({
+  activeTab,
+  historyCount,
+  onChange,
+}: {
+  activeTab: StudyPlanTab;
+  historyCount: number;
+  onChange: (tab: StudyPlanTab) => void;
+}) {
+  const tabs: Array<{ value: StudyPlanTab; label: string; detail: string }> = [
+    { value: "today", label: "Today", detail: "Current plan" },
+    { value: "history", label: "Past days", detail: `${historyCount} saved` },
+  ];
+
+  return (
+    <div className="inline-grid w-fit grid-cols-2 rounded-lg border border-white/10 bg-black/30 p-1">
+      {tabs.map((tab) => (
+        <button
+          className={`rounded-md px-4 py-2 text-left transition ${
+            activeTab === tab.value
+              ? "bg-primary text-primary-foreground shadow-glow"
+              : "text-muted-foreground hover:bg-white/[0.04] hover:text-foreground"
+          }`}
+          key={tab.value}
+          onClick={() => onChange(tab.value)}
+          type="button"
+        >
+          <span className="block text-sm font-semibold">{tab.label}</span>
+          <span className="block font-mono text-[9px] uppercase opacity-75">{tab.detail}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function StudyPlanHistoryPanel({ days }: { days: StudyPlanHistoryDay[] }) {
+  return (
+    <section className="study-plan-panel rounded-xl border border-white/10 bg-black/30 p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <SectionHeader icon={CalendarDays} eyebrow="past day questions" title="Completion history" />
+        <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-1 font-mono text-[10px] uppercase text-muted-foreground">
+          last 7 days
+        </span>
+      </div>
+
+      <div className="mt-5 grid gap-3">
+        {days.length ? (
+          days.map((day) => (
+            <div className="rounded-lg border border-white/10 bg-black/25 p-4" key={day.date}>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="font-mono text-[10px] uppercase text-tertiary">{formatPlanDate(day.date)}</p>
+                  <h3 className="mt-1 text-lg font-semibold">{day.focusTopic}</h3>
+                </div>
+                <span className="rounded-full border border-primary/20 bg-primary/10 px-2 py-1 font-mono text-[10px] uppercase text-primary">
+                  {day.completedCount}/{day.totalCount} done
+                </span>
+              </div>
+              <div className="mt-4 grid gap-2 md:grid-cols-3">
+                {day.items.map((item) => {
+                  const platformColor = platformColors[item.platform] ?? "#c8d3ff";
+
+                  return (
+                    <a
+                      className={`rounded-lg border p-3 transition hover:-translate-y-0.5 ${
+                        item.completed
+                          ? "border-emerald-300/25 bg-emerald-300/[0.06]"
+                          : "border-white/10 bg-white/[0.03] hover:border-primary/30"
+                      }`}
+                      href={item.url}
+                      key={item.id}
+                      rel="noreferrer"
+                      target="_blank"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[9px] uppercase" style={{ color: platformColor }}>
+                          {platformLabels[item.platform] ?? item.platform}
+                        </span>
+                        <span className={`rounded-full px-2 py-1 font-mono text-[8px] uppercase ${
+                          item.completed
+                            ? "border border-emerald-300/25 bg-emerald-300/10 text-emerald-200"
+                            : "border border-red-300/25 bg-red-300/10 text-red-100"
+                        }`}>
+                          {item.completed ? "done" : "missed"}
+                        </span>
+                      </div>
+                      <p className="mt-2 line-clamp-2 text-sm font-semibold">{item.title}</p>
+                      <p className="mt-2 font-mono text-[9px] uppercase text-muted-foreground">
+                        {item.stage} · {item.topic}
+                      </p>
+                    </a>
+                  );
+                })}
+              </div>
+            </div>
+          ))
+        ) : (
+          <p className="rounded-lg border border-white/10 bg-white/[0.03] p-4 text-sm leading-6 text-muted-foreground">
+            Past study plans will appear here after the scheduler or daily plan page has generated snapshots for previous dates.
+          </p>
+        )}
+      </div>
+    </section>
   );
 }
 

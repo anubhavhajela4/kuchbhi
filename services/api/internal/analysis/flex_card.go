@@ -12,14 +12,14 @@ func buildFlexCard(result *ProfileAnalysisResponse) FlexCard {
 	overall := flexOverallScore(metrics)
 	primary := primaryFlexPlatform(result)
 	handle := flexCardHandle(primary, result)
-	title := "Profile Card"
-	trait := "Metric Based"
+	title := flexCardTitle(result, metrics)
+	trait := flexCardTrait(result, metrics)
 	photoURL, photoSource := flexCardPhoto(primary, title, trait, handle)
 
 	return FlexCard{
 		Title:           title,
 		Trait:           trait,
-		Tagline:         "",
+		Tagline:         flexCardTagline(result, metrics),
 		Handle:          handle,
 		PrimaryPlatform: primary.Platform,
 		PhotoURL:        photoURL,
@@ -33,6 +33,78 @@ func buildFlexCard(result *ProfileAnalysisResponse) FlexCard {
 		SignatureStats:  buildFlexSignatureStats(result, primary),
 		Source:          "deterministic",
 	}
+}
+
+func flexCardTitle(result *ProfileAnalysisResponse, metrics []FlexCardMetric) string {
+	topic := canonicalTopicName(firstTopic(result.TopicAnalysis.Strong, result.TopicAnalysis.Gaps, result.TopicAnalysis.Weak).Topic)
+	if topic == "" {
+		topic = "Problem Solving"
+	}
+
+	switch topFlexMetric(metrics).Name {
+	case "Speed":
+		return fmt.Sprintf("%s Sprinter", topic)
+	case "Accuracy":
+		return fmt.Sprintf("%s Finisher", topic)
+	case "Consistency":
+		return fmt.Sprintf("%s Grinder", topic)
+	case "Power":
+		return fmt.Sprintf("%s Climber", topic)
+	case "Brains":
+		return fmt.Sprintf("%s Strategist", topic)
+	case "Growth":
+		return fmt.Sprintf("%s Riser", topic)
+	default:
+		return fmt.Sprintf("%s Specialist", topic)
+	}
+}
+
+func flexCardTrait(result *ProfileAnalysisResponse, metrics []FlexCardMetric) string {
+	topic := canonicalTopicName(firstTopic(result.TopicAnalysis.Strong).Topic)
+	if topic == "" {
+		topic = "Core DSA"
+	}
+
+	switch topFlexMetric(metrics).Name {
+	case "Speed":
+		return "Fast Solver"
+	case "Accuracy":
+		return "Clean Submitter"
+	case "Consistency":
+		return "Daily Grinder"
+	case "Power":
+		return "Hard Problem Hunter"
+	case "Brains":
+		return topic + " Reader"
+	case "Growth":
+		return "Momentum Builder"
+	default:
+		return "Data-backed CP card"
+	}
+}
+
+func flexCardTagline(result *ProfileAnalysisResponse, metrics []FlexCardMetric) string {
+	topMetric := topFlexMetric(metrics)
+	topic := canonicalTopicName(firstTopic(result.TopicAnalysis.Strong, result.TopicAnalysis.Gaps, result.TopicAnalysis.Weak).Topic)
+	if topic == "" {
+		topic = "your strongest tracked area"
+	}
+
+	return fmt.Sprintf("%s leads this card: %s, backed by %d solved problems.", topMetric.Name, topic, result.Overview.TotalSolved)
+}
+
+func topFlexMetric(metrics []FlexCardMetric) FlexCardMetric {
+	if len(metrics) == 0 {
+		return FlexCardMetric{Name: "Brains"}
+	}
+
+	best := metrics[0]
+	for _, metric := range metrics[1:] {
+		if metric.Score > best.Score {
+			best = metric
+		}
+	}
+	return best
 }
 
 func buildFlexCardMetrics(result *ProfileAnalysisResponse) []FlexCardMetric {

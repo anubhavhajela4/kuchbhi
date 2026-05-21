@@ -5,6 +5,7 @@ import "encoding/json"
 type Profile struct {
 	Handle        string
 	DisplayName   string
+	AvatarURL     string
 	Rank          string
 	MaxRank       string
 	Rating        *int
@@ -50,6 +51,8 @@ type userInfo struct {
 	Handle        string `json:"handle"`
 	FirstName     string `json:"firstName"`
 	LastName      string `json:"lastName"`
+	Avatar        string `json:"avatar"`
+	TitlePhoto    string `json:"titlePhoto"`
 	Rank          string `json:"rank"`
 	MaxRank       string `json:"maxRank"`
 	Rating        *int   `json:"rating"`

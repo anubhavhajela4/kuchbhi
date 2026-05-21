@@ -267,17 +267,17 @@ func hasProfileNarrative(narrative ProfileNarrative) bool {
 }
 
 func hasFlexCardCopy(card FlexCard) bool {
-	return strings.TrimSpace(card.Title) != "" || strings.TrimSpace(card.Trait) != "" || strings.TrimSpace(card.Tagline) != ""
+	return isUsefulFlexCardTitle(card.Title) || isUsefulFlexCardTrait(card.Trait) || strings.TrimSpace(card.Tagline) != ""
 }
 
 func applyFlexCardCopy(target *FlexCard, copy FlexCard) {
 	if target == nil {
 		return
 	}
-	if title := strings.TrimSpace(copy.Title); title != "" {
+	if title := strings.TrimSpace(copy.Title); isUsefulFlexCardTitle(title) {
 		target.Title = title
 	}
-	if trait := strings.TrimSpace(copy.Trait); trait != "" {
+	if trait := strings.TrimSpace(copy.Trait); isUsefulFlexCardTrait(trait) {
 		target.Trait = trait
 	}
 	if tagline := strings.TrimSpace(copy.Tagline); tagline != "" {
@@ -285,6 +285,16 @@ func applyFlexCardCopy(target *FlexCard, copy FlexCard) {
 	}
 	refreshFlexCardCopyPresentation(target)
 	target.Source = "ai-polished"
+}
+
+func isUsefulFlexCardTitle(value string) bool {
+	normalized := strings.ToLower(strings.TrimSpace(value))
+	return normalized != "" && normalized != "profile card"
+}
+
+func isUsefulFlexCardTrait(value string) bool {
+	normalized := strings.ToLower(strings.TrimSpace(value))
+	return normalized != "" && normalized != "metric based"
 }
 
 func emptyProfileNarrative() ProfileNarrative {

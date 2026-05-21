@@ -2,10 +2,18 @@ import { useCallback, useEffect, useState } from "react";
 
 import { emptyDashboard, platformLabels } from "@/features/dashboard/constants";
 import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
-import type { ConnectedProfile, DashboardResponse, Platform } from "@/types/api";
+import type {
+  ConnectedProfile,
+  DashboardResponse,
+  Platform,
+  SyncJob,
+  SyncQueueResponse,
+} from "@/types/api";
 
 const syncEnabledPlatforms: Platform[] = ["leetcode", "codeforces", "codechef"];
 type SyncTarget = Platform | "all";
+const syncPollIntervalMs = 2000;
+const syncPollTimeoutMs = 90000;
 
 export function useDashboardData() {
   const [dashboard, setDashboard] = useState<DashboardResponse>(emptyDashboard);
@@ -24,7 +32,9 @@ export function useDashboardData() {
   useEffect(() => {
     async function loadData() {
       const searchParams = new URLSearchParams(window.location.search);
-      const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+      const hashParams = new URLSearchParams(
+        window.location.hash.replace(/^#/, ""),
+      );
       const urlToken = searchParams.get("token") || hashParams.get("token");
       if (urlToken) {
         localStorage.setItem("auth_token", urlToken);
@@ -51,6 +61,62 @@ export function useDashboardData() {
     return `/profiles/${platform}`;
   }
 
+  async function enqueueProfileSync(platform: Platform) {
+    return apiPost<SyncQueueResponse, Record<string, never>>(
+      `${profilePath(platform)}/sync`,
+      {},
+    );
+  }
+
+  async function getSyncJob(jobId: string) {
+    return apiGet<SyncJob>(`/sync-jobs/${jobId}`);
+  }
+
+  function startSyncPolling(jobs: SyncQueueResponse[], label: string) {
+    void waitForSyncJobs(jobs, label).catch((err) => {
+      const error = err as Error;
+      setSyncMessage(`Sync status check failed: ${error.message}`);
+    });
+  }
+
+  async function waitForSyncJobs(jobs: SyncQueueResponse[], label: string) {
+    const jobIds = [...new Set(jobs.map((job) => job.jobId).filter(Boolean))];
+    if (jobIds.length === 0) {
+      return;
+    }
+
+    const deadline = Date.now() + syncPollTimeoutMs;
+
+    while (Date.now() < deadline) {
+      const jobResults = await Promise.all(jobIds.map((jobId) => getSyncJob(jobId)));
+      const finishedJobs = jobResults.filter(isTerminalSyncJob);
+
+      if (finishedJobs.length === jobResults.length) {
+        const failedJobs = finishedJobs.filter((job) => job.status === "failed");
+        setSyncMessage(
+          failedJobs.length > 0
+            ? `${label} sync finished with ${failedJobs.length} failure${
+                failedJobs.length === 1 ? "" : "s"
+              }. Dashboard refreshed with available data.`
+            : `${label} sync complete. Dashboard refreshed with latest data.`,
+        );
+        await loadDashboard();
+        return;
+      }
+
+      const runningCount = jobResults.filter((job) => job.status === "syncing").length;
+      setSyncMessage(
+        `${label} sync running: ${finishedJobs.length}/${jobResults.length} complete${
+          runningCount > 0 ? `, ${runningCount} processing` : ""
+        }.`,
+      );
+      await sleep(syncPollIntervalMs);
+    }
+
+    setSyncMessage(`${label} sync is still running. Refresh later for the latest data.`);
+    await loadDashboard();
+  }
+
   async function saveProfile(platform: Platform, handle: string) {
     const trimmedHandle = handle.trim();
     if (!trimmedHandle) return false;
@@ -62,7 +128,9 @@ export function useDashboardData() {
 
     try {
       setSubmittingProfile(true);
-      const hasProfile = profiles.some((profile) => profile.platform === platform);
+      const hasProfile = profiles.some(
+        (profile) => profile.platform === platform,
+      );
       const path = profilePath(platform);
       const saved = hasProfile
         ? await apiPatch<ConnectedProfile, { handle: string }>(path, {
@@ -71,10 +139,28 @@ export function useDashboardData() {
         : await apiPost<ConnectedProfile, { handle: string }>(path, {
             handle: trimmedHandle,
           });
-      setProfiles((prev) => [saved, ...prev.filter((profile) => profile.platform !== platform)]);
-      setSyncMessage(
-        `${platformLabels[platform]} handle ${trimmedHandle} ${hasProfile ? "updated" : "connected"}. Run sync to fetch profile data.`,
-      );
+      setProfiles((prev) => [
+        saved,
+        ...prev.filter((profile) => profile.platform !== platform),
+      ]);
+
+      try {
+        const queuedJob = await enqueueProfileSync(platform);
+        setSyncMessage(
+          `${platformLabels[platform]} handle ${trimmedHandle} ${
+            hasProfile ? "updated" : "connected"
+          }. Sync queued; dashboard data will refresh shortly.`,
+        );
+        startSyncPolling([queuedJob], platformLabels[platform]);
+      } catch (syncErr) {
+        const error = syncErr as Error;
+        setSyncMessage(
+          `${platformLabels[platform]} handle ${trimmedHandle} ${
+            hasProfile ? "updated" : "connected"
+          }, but sync could not be queued: ${error.message}`,
+        );
+      }
+
       await loadDashboard();
       return true;
     } catch (err) {
@@ -103,7 +189,9 @@ export function useDashboardData() {
       setSubmittingProfile(true);
       const savedProfiles = await Promise.all(
         entries.map((entry) => {
-          const hasProfile = profiles.some((profile) => profile.platform === entry.platform);
+          const hasProfile = profiles.some(
+            (profile) => profile.platform === entry.platform,
+          );
           const path = profilePath(entry.platform);
 
           return hasProfile
@@ -119,12 +207,34 @@ export function useDashboardData() {
       setProfiles((prev) => [
         ...savedProfiles,
         ...prev.filter(
-          (profile) => !savedProfiles.some((saved) => saved.platform === profile.platform),
+          (profile) =>
+            !savedProfiles.some((saved) => saved.platform === profile.platform),
         ),
       ]);
-      setSyncMessage(
-        `Connected ${savedProfiles.length} profile${savedProfiles.length === 1 ? "" : "s"}. Run sync to fetch dashboard data.`,
+
+      const syncResults = await Promise.allSettled(
+        savedProfiles.map((profile) => enqueueProfileSync(profile.platform)),
       );
+      const queuedJobs = syncResults
+        .filter((result): result is PromiseFulfilledResult<SyncQueueResponse> =>
+          result.status === "fulfilled",
+        )
+        .map((result) => result.value);
+      const queued = queuedJobs.length;
+      const failed = syncResults.length - queued;
+
+      setSyncMessage(
+        failed > 0
+          ? `Connected ${savedProfiles.length} profile${
+              savedProfiles.length === 1 ? "" : "s"
+            }. Queued sync for ${queued}/${syncResults.length}; ${failed} need manual retry.`
+          : `Connected ${savedProfiles.length} profile${
+              savedProfiles.length === 1 ? "" : "s"
+            }. Sync queued; dashboard data will refresh shortly.`,
+      );
+      if (queuedJobs.length > 0) {
+        startSyncPolling(queuedJobs, "Initial profile");
+      }
       await loadDashboard();
       return true;
     } catch (err) {
@@ -142,7 +252,9 @@ export function useDashboardData() {
       return;
     }
 
-    const connectedProfile = profiles.find((profile) => profile.platform === platform);
+    const connectedProfile = profiles.find(
+      (profile) => profile.platform === platform,
+    );
     if (!connectedProfile) {
       setSyncMessage(`Connect a ${platformLabels[platform]} handle before running sync.`);
       return;
@@ -150,13 +262,15 @@ export function useDashboardData() {
 
     try {
       setSyncingProfile(platform);
-      setSyncMessage(`Syncing ${platformLabels[platform]} profile...`);
-      await apiPost(`${profilePath(platform)}/sync`, {});
-      setSyncMessage(`${platformLabels[platform]} sync completed. Profile data has been stored.`);
-      await loadDashboard();
+      setSyncMessage(`Queueing ${platformLabels[platform]} sync...`);
+      const queuedJob = await enqueueProfileSync(platform);
+      setSyncMessage(
+        `${platformLabels[platform]} sync queued. Waiting for the worker to finish...`,
+      );
+      await waitForSyncJobs([queuedJob], platformLabels[platform]);
     } catch (err) {
       const error = err as Error;
-      setSyncMessage(`Sync failed: ${error.message}`);
+      setSyncMessage(`Sync queue failed: ${error.message}`);
     } finally {
       setSyncingProfile(null);
     }
@@ -173,32 +287,49 @@ export function useDashboardData() {
 
     try {
       setSyncingProfile("all");
-      setSyncMessage(`Syncing ${connectedProfiles.length} connected profile${connectedProfiles.length === 1 ? "" : "s"}...`);
+      setSyncMessage(
+        `Queueing ${connectedProfiles.length} connected profile sync${
+          connectedProfiles.length === 1 ? "" : "s"
+        }...`,
+      );
 
       const results = await Promise.allSettled(
-        connectedProfiles.map((profile) =>
-          apiPost(`${profilePath(profile.platform)}/sync`, {}),
-        ),
+        connectedProfiles.map((profile) => enqueueProfileSync(profile.platform)),
       );
 
       const failed = results
         .map((result, index) => ({ result, profile: connectedProfiles[index] }))
         .filter((item) => item.result.status === "rejected");
-      const synced = results.length - failed.length;
+      const queuedJobs = results
+        .filter((result): result is PromiseFulfilledResult<SyncQueueResponse> =>
+          result.status === "fulfilled",
+        )
+        .map((result) => result.value);
+      const synced = queuedJobs.length;
 
       if (failed.length > 0) {
         const failedLabels = failed
           .map((item) => platformLabels[item.profile.platform])
           .join(", ");
-        setSyncMessage(`Synced ${synced}/${results.length}. Failed: ${failedLabels}.`);
+        setSyncMessage(
+          `Queued ${synced}/${results.length} sync jobs. Retry manually: ${failedLabels}.`,
+        );
       } else {
-        setSyncMessage(`Synced all ${results.length} connected profile${results.length === 1 ? "" : "s"}.`);
+        setSyncMessage(
+          `Queued all ${results.length} connected profile sync${
+            results.length === 1 ? "" : "s"
+          }. Waiting for the worker to finish...`,
+        );
       }
 
-      await loadDashboard();
+      if (queuedJobs.length > 0) {
+        await waitForSyncJobs(queuedJobs, "All profile");
+      } else {
+        await loadDashboard();
+      }
     } catch (err) {
       const error = err as Error;
-      setSyncMessage(`Sync failed: ${error.message}`);
+      setSyncMessage(`Sync queue failed: ${error.message}`);
     } finally {
       setSyncingProfile(null);
     }
@@ -235,4 +366,14 @@ export function useDashboardData() {
     syncingProfile,
     syncMessage,
   };
+}
+
+function isTerminalSyncJob(job: SyncJob) {
+  return job.status === "active" || job.status === "failed";
+}
+
+function sleep(durationMs: number) {
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, durationMs);
+  });
 }

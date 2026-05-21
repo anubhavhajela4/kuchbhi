@@ -168,6 +168,29 @@ export type StudyPlanCompletionResponse = {
   completedAt: string | null;
 };
 
+export type StudyPlanHistoryItem = {
+  id: string;
+  title: string;
+  platform: Platform;
+  topic: string;
+  stage: string;
+  url: string;
+  completed: boolean;
+  completedAt: string | null;
+};
+
+export type StudyPlanHistoryDay = {
+  date: string;
+  focusTopic: string;
+  completedCount: number;
+  totalCount: number;
+  items: StudyPlanHistoryItem[];
+};
+
+export type StudyPlanHistoryResponse = {
+  days: StudyPlanHistoryDay[];
+};
+
 export type RatingPoint = {
   label: string;
   rating: number;
@@ -217,6 +240,27 @@ export type DashboardResponse = {
   platformSolved: PlatformSolved[];
   topicRadar: TopicRadarPoint[];
   coachInsight: CoachInsight;
+};
+
+export type SyncQueueResponse = {
+  jobId: string;
+  connectedProfileId: string;
+  platform: Platform;
+  status: ConnectedProfile["status"];
+  message: string;
+};
+
+export type SyncJob = {
+  id: string;
+  connectedProfileId: string;
+  userId: string;
+  platform: Platform;
+  handle: string;
+  status: ConnectedProfile["status"];
+  startedAt?: string;
+  finishedAt?: string;
+  error?: string;
+  createdAt: string;
 };
 
 export type ProfileAnalysisResponse = {
@@ -519,6 +563,11 @@ export type FlexCard = {
   badges: string[];
   signatureStats: FlexCardStat[];
   source: "deterministic" | "ai-polished" | string;
+};
+
+export type FlexCardResponse = {
+  generatedAt: string;
+  card: FlexCard;
 };
 
 export type FlexCardMetric = {
