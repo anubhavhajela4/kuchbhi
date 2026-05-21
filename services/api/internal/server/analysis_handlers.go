@@ -9,6 +9,11 @@ import (
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/auth"
 )
 
+type flexCardResponse struct {
+	GeneratedAt string            `json:"generatedAt"`
+	Card        analysis.FlexCard `json:"card"`
+}
+
 func handleProfileAnalysis(deps Dependencies) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if deps.Analysis == nil {
@@ -24,6 +29,30 @@ func handleProfileAnalysis(deps Dependencies) http.HandlerFunc {
 		}
 
 		respondJSON(w, http.StatusOK, result)
+	}
+}
+
+func handleFlexCard(deps Dependencies) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if deps.Analysis == nil {
+			respondError(w, http.StatusInternalServerError, "analysis service is not configured")
+			return
+		}
+
+		userID, _ := auth.UserIDFromContext(r.Context())
+		result, err := deps.Analysis.GetProfileAnalysis(r.Context(), userID, "all")
+		if err != nil {
+			if deps.Logger != nil {
+				deps.Logger.Error("failed to build flex card", "error", err, "userID", userID)
+			}
+			respondError(w, http.StatusInternalServerError, "failed to load flex card")
+			return
+		}
+
+		respondJSON(w, http.StatusOK, flexCardResponse{
+			GeneratedAt: result.GeneratedAt,
+			Card:        result.FlexCard,
+		})
 	}
 }
 

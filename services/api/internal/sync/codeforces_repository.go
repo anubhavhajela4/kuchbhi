@@ -111,13 +111,14 @@ func (r *Repository) StoreCodeforcesSync(ctx context.Context, profile profiles.C
 			profile_payload
 		)
 		VALUES (
-			$1, $2, 'codeforces', $3, $4, NULL, $5, $6, $7, $8, $9,
-			$10, $11, $12, '[]'::jsonb, $13, $14
+			$1, $2, 'codeforces', $3, $4, $5, $6, $7, $8, $9, $10,
+			$11, $12, $13, '[]'::jsonb, $14, $15
 		)
 		ON CONFLICT (connected_profile_id)
 		DO UPDATE SET
 			handle = EXCLUDED.handle,
 			display_name = EXCLUDED.display_name,
+			avatar_url = EXCLUDED.avatar_url,
 			ranking = EXCLUDED.ranking,
 			reputation = EXCLUDED.reputation,
 			total_solved = EXCLUDED.total_solved,
@@ -129,7 +130,7 @@ func (r *Repository) StoreCodeforcesSync(ctx context.Context, profile profiles.C
 			contest_ranking = EXCLUDED.contest_ranking,
 			profile_payload = EXCLUDED.profile_payload,
 			updated_at = now()
-	`, profile.ID, profile.UserID, data.Handle, nullIfEmpty(data.DisplayName), nullableInt(data.Rating), nullableInt(data.MaxRating), solvedStats.TotalSolved, solvedStats.EasySolved, solvedStats.MediumSolved, solvedStats.HardSolved, string(topicStats), string(languageStats), string(contestRanking), string(data.RawPayload)); err != nil {
+	`, profile.ID, profile.UserID, data.Handle, nullIfEmpty(data.DisplayName), nullIfEmpty(data.AvatarURL), nullableInt(data.Rating), nullableInt(data.MaxRating), solvedStats.TotalSolved, solvedStats.EasySolved, solvedStats.MediumSolved, solvedStats.HardSolved, string(topicStats), string(languageStats), string(contestRanking), string(data.RawPayload)); err != nil {
 		return nil, fmt.Errorf("store codeforces profile stats: %w", err)
 	}
 

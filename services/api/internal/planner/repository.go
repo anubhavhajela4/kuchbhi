@@ -2,11 +2,13 @@ package planner
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -17,6 +19,114 @@ type Repository struct {
 
 func NewRepository(pool *pgxpool.Pool) *Repository {
 	return &Repository{pool: pool}
+}
+
+func (r *Repository) LoadPlanSnapshot(ctx context.Context, userID string, planDate string) (*Plan, error) {
+	if r == nil || r.pool == nil {
+		return nil, nil
+	}
+
+	var payload []byte
+	err := r.pool.QueryRow(ctx, `
+		SELECT payload
+		FROM study_plan_snapshots
+		WHERE user_id = $1
+			AND plan_date = $2
+	`, userID, planDate).Scan(&payload)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) || isUndefinedTable(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("load study plan snapshot: %w", err)
+	}
+
+	plan, err := decodePlanSnapshot(payload)
+	if err != nil {
+		return nil, err
+	}
+	return plan, nil
+}
+
+func (r *Repository) LoadPlanSnapshotsBefore(ctx context.Context, userID string, beforeDate string, limit int) ([]*Plan, error) {
+	if r == nil || r.pool == nil {
+		return []*Plan{}, nil
+	}
+	if limit <= 0 {
+		limit = 7
+	}
+
+	rows, err := r.pool.Query(ctx, `
+		SELECT payload
+		FROM study_plan_snapshots
+		WHERE user_id = $1
+			AND plan_date < $2
+		ORDER BY plan_date DESC
+		LIMIT $3
+	`, userID, beforeDate, limit)
+	if err != nil {
+		if isUndefinedTable(err) {
+			return []*Plan{}, nil
+		}
+		return nil, fmt.Errorf("load study plan history snapshots: %w", err)
+	}
+	defer rows.Close()
+
+	plans := []*Plan{}
+	for rows.Next() {
+		var payload []byte
+		if err := rows.Scan(&payload); err != nil {
+			return nil, fmt.Errorf("scan study plan snapshot: %w", err)
+		}
+		plan, err := decodePlanSnapshot(payload)
+		if err != nil {
+			return nil, err
+		}
+		plans = append(plans, plan)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate study plan snapshots: %w", err)
+	}
+
+	return plans, nil
+}
+
+func (r *Repository) StorePlanSnapshot(ctx context.Context, userID string, plan *Plan) error {
+	if r == nil || r.pool == nil || plan == nil || strings.TrimSpace(plan.Date) == "" {
+		return nil
+	}
+
+	payload, err := json.Marshal(planSnapshotPayload(plan))
+	if err != nil {
+		return fmt.Errorf("encode study plan snapshot: %w", err)
+	}
+
+	generatedAt := time.Now().UTC()
+	if parsed, err := time.Parse(time.RFC3339, plan.GeneratedAt); err == nil {
+		generatedAt = parsed.UTC()
+	}
+
+	_, err = r.pool.Exec(ctx, `
+		INSERT INTO study_plan_snapshots (
+			user_id,
+			plan_date,
+			payload,
+			generated_at
+		)
+		VALUES ($1, $2, $3, $4)
+		ON CONFLICT (user_id, plan_date)
+		DO UPDATE SET
+			payload = EXCLUDED.payload,
+			generated_at = EXCLUDED.generated_at,
+			updated_at = now()
+	`, userID, plan.Date, payload, generatedAt)
+	if err != nil {
+		if isUndefinedTable(err) {
+			return nil
+		}
+		return fmt.Errorf("store study plan snapshot: %w", err)
+	}
+
+	return nil
 }
 
 func (r *Repository) LoadPracticeContext(ctx context.Context, userID string, limit int) (PracticeContext, error) {
@@ -377,6 +487,48 @@ func storedProblemTeaches(topic string, platform string) string {
 		return fmt.Sprintf("Applying %s under contest constraints with implementation pressure.", topic)
 	}
 	return fmt.Sprintf("Practicing the core %s pattern on a problem not found in your solved history.", topic)
+}
+
+func decodePlanSnapshot(payload []byte) (*Plan, error) {
+	var plan Plan
+	if err := json.Unmarshal(payload, &plan); err != nil {
+		return nil, fmt.Errorf("decode study plan snapshot: %w", err)
+	}
+	if plan.Items == nil {
+		plan.Items = []PlanItem{}
+	}
+	if plan.Videos == nil {
+		plan.Videos = []VideoRecommendation{}
+	}
+	if plan.KeyPoints == nil {
+		plan.KeyPoints = []string{}
+	}
+	if plan.SelectionLogic == nil {
+		plan.SelectionLogic = []string{}
+	}
+	if plan.CoachNotes == nil {
+		plan.CoachNotes = []string{}
+	}
+	if plan.RecentVariety.AvoidedTopics == nil {
+		plan.RecentVariety.AvoidedTopics = []string{}
+	}
+	if plan.RecentVariety.TopicMix == nil {
+		plan.RecentVariety.TopicMix = []TopicFrequency{}
+	}
+	if plan.MicroLesson.Checklist == nil {
+		plan.MicroLesson.Checklist = []string{}
+	}
+	return &plan, nil
+}
+
+func planSnapshotPayload(plan *Plan) Plan {
+	snapshot := *plan
+	snapshot.Items = make([]PlanItem, len(plan.Items))
+	for index, item := range plan.Items {
+		item.CompletedAt = nil
+		snapshot.Items[index] = item
+	}
+	return snapshot
 }
 
 type PracticeContext struct {

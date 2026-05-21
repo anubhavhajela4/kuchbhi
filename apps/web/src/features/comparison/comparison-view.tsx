@@ -1,7 +1,7 @@
 "use client";
 
-import { Swords, Zap, Award, Flame, Star, Lightbulb, MessageSquare, Crown } from "lucide-react";
-import { ComparisonResponse } from "@/types/comparison";
+import { Activity, Crown, Sparkles, Swords } from "lucide-react";
+import { ComparisonResponse, MetricComparison } from "@/types/comparison";
 import { ComparisonRadarChart } from "./radar-chart";
 import { cn } from "@/lib/utils";
 
@@ -9,443 +9,390 @@ interface ComparisonViewProps {
   data: ComparisonResponse;
 }
 
+function findMetric(data: ComparisonResponse, names: string[]): MetricComparison | undefined {
+  const metricComparisons = Array.isArray(data.metricComparisons) ? data.metricComparisons : [];
+  return metricComparisons.find((metric) =>
+    names.some((name) => metric.metricName.toLowerCase().includes(name.toLowerCase()))
+  );
+}
+
+function getInitials(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed) {
+    return "NA";
+  }
+
+  return trimmed.slice(0, 2).toUpperCase();
+}
+
+function formatDelta(metric: MetricComparison | undefined): string {
+  if (!metric) {
+    return "-";
+  }
+
+  const diff = metric.userAValue - metric.userBValue;
+  if (Math.abs(diff) < 0.001) {
+    return "Even";
+  }
+
+  const value = Math.abs(diff);
+  if (metric.userAFormatted.includes("%") || metric.userBFormatted.includes("%")) {
+    return `${diff > 0 ? "+" : "-"}${value.toFixed(1)}%`;
+  }
+
+  return `${diff > 0 ? "+" : "-"}${Math.round(value)}`;
+}
+
+function buildBars(seed: number): number[] {
+  const bars = [28, 45, 33, 62, 48, 71, 36, 54, 42, 68, 59, 74, 51, 64, 46];
+  const offset = Math.max(0, Math.min(20, Math.round(seed / 10)));
+  return bars.map((bar, index) => {
+    const swing = index % 2 === 0 ? offset : -Math.round(offset / 2);
+    return Math.max(16, Math.min(100, bar + swing));
+  });
+}
+
 export function ComparisonView({ data }: ComparisonViewProps) {
+  const metricComparisons = Array.isArray(data.metricComparisons) ? data.metricComparisons : [];
+  const aiInsights = Array.isArray(data.aiInsights) ? data.aiInsights : [];
+
   const isWinnerA = data.totalScore.winner === "A";
   const isWinnerB = data.totalScore.winner === "B";
   const isTie = data.totalScore.winner === "Tie";
 
-  // Safely extract metrics for quick summary
-  const getMetricValues = (namePattern: string) => {
-    const metric = data.metricComparisons.find((m) =>
-      m.metricName.toLowerCase().includes(namePattern.toLowerCase())
-    );
-    return {
-      valA: metric ? metric.userAValue : 0,
-      valB: metric ? metric.userBValue : 0,
-      formattedA: metric ? metric.userAFormatted : "0",
-      formattedB: metric ? metric.userBFormatted : "0",
-    };
-  };
+  const totalPointsMetric = findMetric(data, ["total points", "total solved"]);
+  const peakMetric = findMetric(data, ["peak", "max rating"]);
+  const consistencyMetric = findMetric(data, ["consistency", "acceptance"]);
+  const gradeMetric = findMetric(data, ["grade"]);
+  const rankMetric = findMetric(data, ["rank"]);
 
-  const rating = getMetricValues("Current Rating");
-  const maxRating = getMetricValues("Max Rating");
-  const solved = getMetricValues("Total Solved");
-  const easy = getMetricValues("Easy Solved");
-  const medium = getMetricValues("Medium Solved");
-  const hard = getMetricValues("Hard Solved");
-  const acceptance = getMetricValues("Acceptance Rate");
-  const activeDays = getMetricValues("Active Days");
+  const easyMetric = findMetric(data, ["easy"]);
+  const mediumMetric = findMetric(data, ["medium"]);
+  const hardMetric = findMetric(data, ["hard"]);
+  const activeMetric = findMetric(data, ["active days", "activity"]);
 
-  // Calculate battle margin/progress bar
   const scoreA = data.totalScore.userA || 0;
   const scoreB = data.totalScore.userB || 0;
-  const totalPoints = scoreA + scoreB;
-  const progressA = totalPoints > 0 ? (scoreA / totalPoints) * 100 : 50;
-  const progressB = 100 - progressA;
+  const predictedEdge = Math.abs(scoreA - scoreB);
 
-  // Initials for avatar fallbacks
-  const getInitials = (name: string) => name.substring(0, 2).toUpperCase();
+  const barsA = buildBars(scoreA);
+  const barsB = buildBars(scoreB);
+
+  const overviewRows = [
+    { label: "Total Points", metric: totalPointsMetric },
+    { label: "Peak Performance", metric: peakMetric },
+    { label: "Consistency", metric: consistencyMetric },
+    { label: "Consistency Grade", metric: gradeMetric },
+    { label: "Global Rank", metric: rankMetric },
+  ];
 
   return (
-    <div className="w-full max-w-6xl mx-auto space-y-8 animate-in fade-in slide-in-from-bottom-8 duration-700">
-      
-      {/* Winner Banner / Battle Result */}
-      <section className="relative overflow-hidden rounded-xl border border-primary/20 bg-gradient-to-r from-primary/5 via-[#0e0e0e]/90 to-secondary/5 p-6 md:p-8 backdrop-blur-xl">
-        <div className="absolute top-3 right-4 flex items-center gap-1.5 px-3 py-1 bg-primary/10 border border-primary/20 rounded-full z-20">
-          <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
-          <span className="font-mono text-[9px] font-bold text-primary tracking-widest uppercase">AI SCOUTING ENGINE ENABLED</span>
-        </div>
-        <div className="flex flex-col md:flex-row items-center justify-around gap-8 relative z-10">
-          
-          {/* Challenger A */}
-          <div className={cn(
-            "text-center space-y-3 p-6 rounded-xl bg-[#0a0a0a]/40 border backdrop-blur-md transition-all duration-300 w-full md:w-64 relative",
-            isWinnerA ? "border-primary shadow-[0_0_30px_rgba(173,198,255,0.2)] scale-[1.03]" : "border-white/5 opacity-60"
-          )}>
-            {isWinnerA && (
-              <div className="absolute -top-3 -right-3 w-8 h-8 rounded-full bg-gradient-to-br from-yellow-400 to-amber-500 flex items-center justify-center border border-yellow-300 shadow-[0_0_15px_rgba(251,191,36,0.6)] animate-bounce">
-                <Crown className="w-4 h-4 text-black font-bold fill-yellow-950" />
+    <div className="space-y-8">
+      <section className="relative overflow-hidden rounded-2xl border border-white/10 bg-[#0b0f18]/80 px-4 py-8 backdrop-blur-xl md:px-8">
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(173,198,255,0.08),transparent_62%)]" />
+
+        <svg
+          className="pointer-events-none absolute inset-x-0 top-4 z-[1] hidden h-[260px] w-full md:block"
+          viewBox="0 0 1000 260"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <defs>
+            <linearGradient id="leftToCenter" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="rgba(59,130,246,0.7)" />
+              <stop offset="100%" stopColor="rgba(173,198,255,0.2)" />
+            </linearGradient>
+            <linearGradient id="rightToCenter" x1="0%" y1="0%" x2="100%" y2="0%">
+              <stop offset="0%" stopColor="rgba(168,85,247,0.7)" />
+              <stop offset="100%" stopColor="rgba(221,183,255,0.2)" />
+            </linearGradient>
+          </defs>
+
+          <path d="M225 20 C330 20, 395 52, 500 80" fill="none" stroke="url(#leftToCenter)" strokeWidth="2" strokeLinecap="round" className="compare-flow-primary compare-flow-top" />
+          <path d="M225 128 C330 128, 395 100, 500 80" fill="none" stroke="url(#leftToCenter)" strokeWidth="2" strokeLinecap="round" className="compare-flow-primary compare-flow-bottom" />
+          <path d="M775 20 C670 20, 605 52, 500 80" fill="none" stroke="url(#rightToCenter)" strokeWidth="2" strokeLinecap="round" className="compare-flow-secondary compare-flow-top" />
+          <path d="M775 128 C670 128, 605 100, 500 80" fill="none" stroke="url(#rightToCenter)" strokeWidth="2" strokeLinecap="round" className="compare-flow-secondary compare-flow-bottom" />
+        </svg>
+
+        <div className="relative z-10 grid grid-cols-1 items-center gap-8 md:grid-cols-[1fr_auto_1fr]">
+          <div className={cn("flex flex-col items-center gap-4 text-center", !isWinnerA && !isTie && "opacity-80")}>
+            <div className="relative">
+              <div className="absolute -inset-4 rounded-3xl bg-primary/20 blur-2xl" />
+              <div className="relative flex h-28 w-28 items-center justify-center rounded-2xl border-2 border-primary bg-[#111727] text-2xl font-semibold text-primary shadow-[0_0_36px_rgba(173,198,255,0.28)]">
+                {getInitials(data.userA)}
               </div>
-            )}
-            <div className={cn(
-              "w-20 h-20 mx-auto rounded-full overflow-hidden border-2 flex items-center justify-center font-display font-bold text-2xl bg-gradient-to-br",
-              isWinnerA ? "border-primary from-primary/30 to-primary/5 text-primary" : "border-white/10 from-white/10 to-transparent text-white/40"
-            )}>
-              {getInitials(data.userA)}
             </div>
             <div>
-              <h2 className="font-display text-xl font-bold text-white tracking-tight">{data.userA}</h2>
-              <p className="font-mono text-xs text-primary/70 mt-1">SCORE: {scoreA}</p>
+              <p className="text-xl font-semibold text-primary">{data.userA}</p>
+              <p className="mt-1 text-[10px] tracking-[0.16em] text-primary/80 uppercase">Score {scoreA}</p>
             </div>
-            {isWinnerA && (
-              <div className="inline-block px-3 py-0.5 bg-primary text-primary-foreground rounded-full text-[10px] font-bold tracking-wider uppercase font-mono">
-                WINNER
-              </div>
-            )}
           </div>
 
-          {/* Mid Battle Result Text */}
-          <div className="text-center space-y-2 max-w-xs w-full">
-            <p className="font-mono text-xs text-white/40 tracking-widest uppercase">BATTLE RESULT</p>
-            <h3 className="text-lg font-bold text-tertiary">
-              {isTie ? (
-                "It's a dead heat!"
-              ) : isWinnerA ? (
-                `${data.userA} leads by ${scoreA - scoreB} pts`
-              ) : (
-                `${data.userB} leads by ${scoreB - scoreA} pts`
-              )}
-            </h3>
-            
-            <div className="w-full h-1.5 bg-[#201f1f] rounded-full overflow-hidden flex mt-4 border border-white/5">
-              <div className="h-full bg-primary transition-all duration-500" style={{ width: `${progressA}%` }}></div>
-              <div className="h-full bg-secondary transition-all duration-500" style={{ width: `${progressB}%` }}></div>
+          <div className="relative mx-auto flex flex-col items-center">
+            <div className="compare-void-core relative flex h-28 w-28 items-center justify-center rounded-full border border-white/10">
+              <div className="compare-void-halo absolute -inset-3 rounded-full" />
+              <div className="compare-void-inner absolute inset-[8px] rounded-full" />
+              <span className="relative z-10 text-xl font-semibold tracking-wider text-white/90">VS</span>
             </div>
-
-            {data.winnerHighlights && !isTie && (
-              <div className="mt-4 p-3 bg-tertiary/10 border border-tertiary/20 rounded-lg text-center backdrop-blur-md animate-in fade-in slide-in-from-top-4 duration-500">
-                <p className="text-[9px] font-mono font-bold text-tertiary tracking-widest uppercase mb-1 flex items-center justify-center gap-1">
-                  <Crown className="w-3.5 h-3.5 text-yellow-400 fill-yellow-400 shrink-0" /> CHAMPION INTEL
-                </p>
-                <p className="text-[11px] text-white/80 leading-relaxed italic">
-                  {data.winnerHighlights}
-                </p>
-              </div>
-            )}
+            <p className="mt-3 text-[9px] tracking-[0.15em] text-tertiary uppercase">Predicted Edge</p>
+            <p className="font-semibold text-white">{predictedEdge} pts</p>
           </div>
 
-          {/* Challenger B */}
-          <div className={cn(
-            "text-center space-y-3 p-6 rounded-xl bg-[#0a0a0a]/40 border backdrop-blur-md transition-all duration-300 w-full md:w-64 relative",
-            isWinnerB ? "border-secondary shadow-[0_0_30px_rgba(221,183,255,0.2)] scale-[1.03]" : "border-white/5 opacity-60"
-          )}>
-            {isWinnerB && (
-              <div className="absolute -top-3 -left-3 w-8 h-8 rounded-full bg-gradient-to-br from-yellow-400 to-amber-500 flex items-center justify-center border border-yellow-300 shadow-[0_0_15px_rgba(251,191,36,0.6)] animate-bounce">
-                <Crown className="w-4 h-4 text-black font-bold fill-yellow-950" />
+          <div className={cn("flex flex-col items-center gap-4 text-center", !isWinnerB && !isTie && "opacity-80")}>
+            <div className="relative">
+              <div className="absolute -inset-4 rounded-3xl bg-secondary/20 blur-2xl" />
+              <div className="relative flex h-28 w-28 items-center justify-center rounded-2xl border-2 border-secondary bg-[#111727] text-2xl font-semibold text-secondary shadow-[0_0_36px_rgba(221,183,255,0.26)]">
+                {getInitials(data.userB)}
               </div>
-            )}
-            <div className={cn(
-              "w-20 h-20 mx-auto rounded-full overflow-hidden border-2 flex items-center justify-center font-display font-bold text-2xl bg-gradient-to-br",
-              isWinnerB ? "border-secondary from-secondary/30 to-secondary/5 text-secondary" : "border-white/10 from-white/10 to-transparent text-white/40"
-            )}>
-              {getInitials(data.userB)}
             </div>
             <div>
-              <h2 className="font-display text-xl font-bold text-white tracking-tight">{data.userB}</h2>
-              <p className="font-mono text-xs text-secondary/70 mt-1">SCORE: {scoreB}</p>
+              <p className="text-xl font-semibold text-secondary">{data.userB}</p>
+              <p className="mt-1 text-[10px] tracking-[0.16em] text-secondary/80 uppercase">Score {scoreB}</p>
             </div>
-            {isWinnerB && (
-              <div className="inline-block px-3 py-0.5 bg-secondary text-secondary-foreground rounded-full text-[10px] font-bold tracking-wider uppercase font-mono">
-                WINNER
-              </div>
-            )}
           </div>
-
         </div>
 
-        {/* Dynamic decorative backdrop glows */}
-        <div className="absolute -top-20 -left-20 w-48 h-48 bg-primary/10 blur-[100px] rounded-full pointer-events-none" />
-        <div className="absolute -bottom-20 -right-20 w-48 h-48 bg-secondary/10 blur-[100px] rounded-full pointer-events-none" />
-      </section>
-
-      {/* Quick Summary Cards */}
-      <section className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div className="bg-[#0a0a0a]/80 backdrop-blur-xl border border-white/5 p-5 rounded-xl flex justify-between items-center transition-all duration-300 hover:border-white/10">
-          <div>
-            <p className="text-[10px] font-mono font-semibold tracking-wider text-muted-foreground uppercase mb-1">CURRENT RATING</p>
-            <p className="font-mono text-xl font-bold text-primary">
-              {rating.formattedA !== "0" ? rating.formattedA : "Unrated"}
-              <span className="text-xs text-muted-foreground ml-2 font-normal">vs {rating.formattedB !== "0" ? rating.formattedB : "Unrated"}</span>
-            </p>
-          </div>
-          <Swords className="w-8 h-8 text-primary/30" />
-        </div>
-
-        <div className="bg-[#0a0a0a]/80 backdrop-blur-xl border border-white/5 p-5 rounded-xl flex justify-between items-center transition-all duration-300 hover:border-white/10">
-          <div>
-            <p className="text-[10px] font-mono font-semibold tracking-wider text-muted-foreground uppercase mb-1">MAX RATING</p>
-            <p className="font-mono text-xl font-bold text-primary">
-              {maxRating.formattedA !== "0" ? maxRating.formattedA : "Unrated"}
-              <span className="text-xs text-muted-foreground ml-2 font-normal">vs {maxRating.formattedB !== "0" ? maxRating.formattedB : "Unrated"}</span>
-            </p>
-          </div>
-          <Award className="w-8 h-8 text-primary/30" />
-        </div>
-
-        <div className="bg-[#0a0a0a]/80 backdrop-blur-xl border border-white/5 p-5 rounded-xl flex justify-between items-center border-l-2 border-l-primary transition-all duration-300 hover:border-white/10">
-          <div>
-            <p className="text-[10px] font-mono font-semibold tracking-wider text-muted-foreground uppercase mb-1">TOTAL SOLVED</p>
-            <p className="font-mono text-xl font-bold text-primary">
-              {solved.formattedA}
-              <span className="text-xs text-muted-foreground ml-2 font-normal">vs {solved.formattedB}</span>
-            </p>
-          </div>
-          <Star className="w-8 h-8 text-primary/30" />
+        <div className="relative z-10 mx-auto mt-7 max-w-2xl rounded-xl border border-white/10 bg-[#0f1524]/80 p-3 text-center">
+          <p className="text-[10px] tracking-[0.18em] text-muted-foreground uppercase">Outcome</p>
+          <p className="mt-1 text-sm text-white md:text-base">
+            {isTie
+              ? "This duel is currently even across measured metrics."
+              : isWinnerA
+              ? `${data.userA} currently leads the matchup.`
+              : `${data.userB} currently leads the matchup.`}
+          </p>
         </div>
       </section>
 
-      {/* Main Comparison Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        
-        {/* Core Metric Battle Table */}
-        <div className="lg:col-span-2 bg-[#0a0a0a]/80 backdrop-blur-xl border border-white/5 rounded-xl overflow-hidden shadow-xl">
-          <div className="p-4 border-b border-white/5 bg-[#131313]/50 flex justify-between items-center">
-            <h3 className="text-xs font-mono font-bold tracking-wider text-white">CORE METRIC BATTLE</h3>
-            <div className="flex gap-4 text-[10px] font-mono font-bold tracking-wider">
-              <span className="text-primary uppercase">{data.userA}</span>
-              <span className="text-muted-foreground">VS</span>
-              <span className="text-secondary uppercase">{data.userB}</span>
+      <section className="overflow-hidden rounded-2xl border border-white/10 bg-[#0a0f18]/80 backdrop-blur-xl">
+        <div className="border-b border-white/10 px-5 py-4">
+          <h3 className="text-[11px] font-semibold tracking-[0.18em] text-muted-foreground uppercase">Overview</h3>
+        </div>
+
+        <div className="divide-y divide-white/10">
+          {overviewRows.map((row) => (
+            <div key={row.label} className="grid grid-cols-1 items-center gap-2 px-5 py-4 md:grid-cols-[1fr_220px_1fr] md:gap-4">
+              <p className="text-center text-lg font-semibold text-primary">{row.metric?.userAFormatted ?? "-"}</p>
+              <p className="text-center text-xs text-muted-foreground">{row.label}</p>
+              <div className="flex items-center justify-center gap-2">
+                <p className="text-lg font-semibold text-secondary">{row.metric?.userBFormatted ?? "-"}</p>
+                <span className="rounded border border-white/15 bg-white/5 px-2 py-0.5 text-[10px] text-tertiary">
+                  {formatDelta(row.metric)}
+                </span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="overflow-hidden rounded-2xl border border-white/10 bg-[#0a0f18]/80 backdrop-blur-xl">
+        <div className="border-b border-white/10 px-5 py-4">
+          <h3 className="text-[11px] font-semibold tracking-[0.18em] text-muted-foreground uppercase">Detailed Metric Breakdown</h3>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[720px] border-collapse text-sm">
+            <thead>
+              <tr className="bg-[#0f1626] text-[10px] tracking-[0.16em] text-muted-foreground uppercase">
+                <th className="px-5 py-3 text-left">Metric</th>
+                <th className="px-5 py-3 text-center">{data.userA}</th>
+                <th className="px-5 py-3 text-center">{data.userB}</th>
+                <th className="px-5 py-3 text-center">Difference</th>
+                <th className="px-5 py-3 text-right">Advantage</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-white/10">
+              {metricComparisons.map((metric) => {
+                const isA = metric.winner === "A";
+                const isB = metric.winner === "B";
+                const isMetricTie = metric.winner === "Tie";
+
+                return (
+                  <tr key={metric.metricName} className="bg-transparent transition-colors hover:bg-white/5">
+                    <td className="px-5 py-3 text-white">
+                      <p>{metric.metricName}</p>
+                      {metric.explanation && <p className="mt-1 text-xs text-muted-foreground">{metric.explanation}</p>}
+                    </td>
+                    <td className={cn("px-5 py-3 text-center font-semibold", isA ? "text-primary" : "text-white/70")}>{metric.userAFormatted}</td>
+                    <td className={cn("px-5 py-3 text-center font-semibold", isB ? "text-secondary" : "text-white/70")}>{metric.userBFormatted}</td>
+                    <td className="px-5 py-3 text-center text-xs text-tertiary">{formatDelta(metric)}</td>
+                    <td className="px-5 py-3 text-right text-xs">
+                      {isMetricTie ? (
+                        <span className="rounded border border-white/15 bg-white/5 px-2 py-1 text-muted-foreground">Even</span>
+                      ) : (
+                        <span
+                          className={cn(
+                            "rounded border px-2 py-1 font-semibold uppercase",
+                            isA
+                              ? "border-primary/30 bg-primary/10 text-primary"
+                              : "border-secondary/30 bg-secondary/10 text-secondary"
+                          )}
+                        >
+                          {isA ? data.userA : data.userB}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div className="rounded-2xl border border-primary/20 bg-[#0b1220]/80 p-5 backdrop-blur-xl">
+          <div className="mb-5 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Activity className="h-4 w-4 text-primary" />
+              <h3 className="text-[11px] font-semibold tracking-[0.18em] text-muted-foreground uppercase">Recent Activity</h3>
+            </div>
+            <p className="text-xs text-primary">{data.userA}</p>
+          </div>
+
+          <div className="mb-4 grid grid-cols-3 gap-3 text-xs">
+            <div>
+              <p className="text-[10px] text-muted-foreground uppercase">Solved</p>
+              <p className="text-base font-semibold text-white">{totalPointsMetric?.userAFormatted ?? "-"}</p>
+            </div>
+            <div>
+              <p className="text-[10px] text-muted-foreground uppercase">Active Days</p>
+              <p className="text-base font-semibold text-white">{activeMetric?.userAFormatted ?? "-"}</p>
+            </div>
+            <div>
+              <p className="text-[10px] text-muted-foreground uppercase">Acceptance</p>
+              <p className="text-base font-semibold text-white">{consistencyMetric?.userAFormatted ?? "-"}</p>
             </div>
           </div>
-          
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="bg-[#0e0e0e]">
-                  <th className="px-4 py-2 text-[10px] font-mono tracking-widest text-muted-foreground border-b border-white/5 uppercase">Category</th>
-                  <th className="px-4 py-2 text-[10px] font-mono tracking-widest text-muted-foreground border-b border-white/5 text-center uppercase">{data.userA}</th>
-                  <th className="px-4 py-2 text-[10px] font-mono tracking-widest text-muted-foreground border-b border-white/5 text-center uppercase">{data.userB}</th>
-                  <th className="px-4 py-2 text-[10px] font-mono tracking-widest text-muted-foreground border-b border-white/5 text-right uppercase">Winner</th>
-                </tr>
-              </thead>
-              <tbody className="text-xs">
-                {data.metricComparisons.map((metric, i) => {
-                  const isA = metric.winner === "A";
-                  const isB = metric.winner === "B";
-                  const isTie = metric.winner === "Tie";
 
-                  return (
-                    <tr key={i} className="hover:bg-white/5 transition-colors border-b border-white/5 last:border-b-0">
-                      <td className="px-4 py-3">
-                        <div className="text-white/90 font-semibold">{metric.metricName}</div>
-                        {metric.explanation && (
-                          <p className="text-[10px] text-muted-foreground mt-0.5 max-w-sm md:max-w-md leading-relaxed">
-                            {metric.explanation}
-                          </p>
-                        )}
-                      </td>
-                      <td className={cn(
-                        "px-4 py-3 text-center font-mono font-semibold",
-                        isA ? "text-primary" : "text-white/40"
-                      )}>
-                        {metric.userAFormatted}
-                      </td>
-                      <td className={cn(
-                        "px-4 py-3 text-center font-mono font-semibold",
-                        isB ? "text-secondary" : "text-white/40"
-                      )}>
-                        {metric.userBFormatted}
-                      </td>
-                      <td className={cn(
-                        "px-4 py-3 text-right font-mono font-bold",
-                        isA ? "text-tertiary" : isB ? "text-secondary" : "text-white/40"
-                      )}>
-                        {isTie ? "TIE" : isA ? data.userA : data.userB}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+          <div className="flex h-16 items-end gap-1">
+            {barsA.map((value, index) => (
+              <div
+                key={`a-${index}`}
+                className="flex-1 rounded-t-sm bg-gradient-to-t from-primary to-primary/30"
+                style={{ height: `${value}%` }}
+              />
+            ))}
           </div>
         </div>
 
-        {/* Side Panel: Difficulty Split */}
-        <div className="bg-[#0a0a0a]/80 backdrop-blur-xl border border-white/5 rounded-xl p-5 flex flex-col justify-between shadow-xl">
-          <h3 className="text-xs font-mono font-bold tracking-wider text-white mb-6 uppercase">DIFFICULTY COMPARATIVE SPLIT</h3>
-          
-          <div className="flex-1 flex flex-col justify-center gap-6">
-            
-            {/* Easy Solves */}
-            <div className="space-y-1.5">
-              <div className="flex justify-between text-[10px] font-mono font-bold tracking-wider text-muted-foreground">
-                <span>EASY</span>
-                <span>{easy.formattedA} / {easy.formattedB}</span>
-              </div>
-              <div className="h-2 bg-[#201f1f] rounded-full overflow-hidden flex border border-white/5">
-                <div className="h-full bg-tertiary" style={{ width: `${easy.valA + easy.valB > 0 ? (easy.valA / (easy.valA + easy.valB)) * 100 : 50}%` }}></div>
-                <div className="h-full bg-tertiary/20" style={{ width: `${easy.valA + easy.valB > 0 ? (easy.valB / (easy.valA + easy.valB)) * 100 : 50}%` }}></div>
-              </div>
+        <div className="rounded-2xl border border-secondary/20 bg-[#101023]/80 p-5 backdrop-blur-xl">
+          <div className="mb-5 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Activity className="h-4 w-4 text-secondary" />
+              <h3 className="text-[11px] font-semibold tracking-[0.18em] text-muted-foreground uppercase">Recent Activity</h3>
             </div>
-
-            {/* Medium Solves */}
-            <div className="space-y-1.5">
-              <div className="flex justify-between text-[10px] font-mono font-bold tracking-wider text-muted-foreground">
-                <span>MEDIUM</span>
-                <span>{medium.formattedA} / {medium.formattedB}</span>
-              </div>
-              <div className="h-2 bg-[#201f1f] rounded-full overflow-hidden flex border border-white/5">
-                <div className="h-full bg-primary" style={{ width: `${medium.valA + medium.valB > 0 ? (medium.valA / (medium.valA + medium.valB)) * 100 : 50}%` }}></div>
-                <div className="h-full bg-primary/20" style={{ width: `${medium.valA + medium.valB > 0 ? (medium.valB / (medium.valA + medium.valB)) * 100 : 50}%` }}></div>
-              </div>
-            </div>
-
-            {/* Hard Solves */}
-            <div className="space-y-1.5">
-              <div className="flex justify-between text-[10px] font-mono font-bold tracking-wider text-muted-foreground">
-                <span>HARD</span>
-                <span>{hard.formattedA} / {hard.formattedB}</span>
-              </div>
-              <div className="h-2 bg-[#201f1f] rounded-full overflow-hidden flex border border-white/5">
-                <div className="h-full bg-secondary" style={{ width: `${hard.valA + hard.valB > 0 ? (hard.valA / (hard.valA + hard.valB)) * 100 : 50}%` }}></div>
-                <div className="h-full bg-secondary/20" style={{ width: `${hard.valA + hard.valB > 0 ? (hard.valB / (hard.valA + hard.valB)) * 100 : 50}%` }}></div>
-              </div>
-            </div>
-
+            <p className="text-xs text-secondary">{data.userB}</p>
           </div>
 
-          {/* AI Insight Snippet */}
-          {data.aiInsights && data.aiInsights.length > 0 && (
-            <div className="mt-6 p-3 bg-[#131313]/60 rounded border border-white/5 text-[11px] text-muted-foreground italic flex items-start gap-2">
-              <Lightbulb className="w-4 h-4 text-tertiary shrink-0 mt-0.5" />
-              <span>{data.aiInsights[0].insight}</span>
+          <div className="mb-4 grid grid-cols-3 gap-3 text-xs">
+            <div>
+              <p className="text-[10px] text-muted-foreground uppercase">Solved</p>
+              <p className="text-base font-semibold text-white">{totalPointsMetric?.userBFormatted ?? "-"}</p>
             </div>
-          )}
+            <div>
+              <p className="text-[10px] text-muted-foreground uppercase">Active Days</p>
+              <p className="text-base font-semibold text-white">{activeMetric?.userBFormatted ?? "-"}</p>
+            </div>
+            <div>
+              <p className="text-[10px] text-muted-foreground uppercase">Acceptance</p>
+              <p className="text-base font-semibold text-white">{consistencyMetric?.userBFormatted ?? "-"}</p>
+            </div>
+          </div>
 
+          <div className="flex h-16 items-end gap-1">
+            {barsB.map((value, index) => (
+              <div
+                key={`b-${index}`}
+                className="flex-1 rounded-t-sm bg-gradient-to-t from-secondary to-secondary/30"
+                style={{ height: `${value}%` }}
+              />
+            ))}
+          </div>
         </div>
+      </section>
 
-      </div>
-
-      {/* Radar & Achievements Section */}
-      <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        
-        {/* Skill strength Radar Chart */}
-        <div className="bg-[#0a0a0a]/80 backdrop-blur-xl border border-white/5 rounded-xl p-5 shadow-xl flex flex-col justify-between">
-          <div className="flex justify-between items-center mb-6">
-            <h3 className="text-xs font-mono font-bold tracking-wider text-white uppercase">SKILL STRENGTH RADAR</h3>
-            <div className="flex gap-4 font-mono text-[10px] font-bold">
-              <div className="flex items-center gap-1.5">
-                <div className="w-2 h-2 rounded-full bg-primary"></div>
-                <span className="text-muted-foreground uppercase">{data.userA}</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <div className="w-2 h-2 rounded-full bg-secondary"></div>
-                <span className="text-muted-foreground uppercase">{data.userB}</span>
-              </div>
+      <section className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <div className="rounded-2xl border border-white/10 bg-[#0a0f18]/80 p-5 backdrop-blur-xl">
+          <div className="mb-6 flex items-center justify-between">
+            <h3 className="text-[11px] font-semibold tracking-[0.18em] text-muted-foreground uppercase">Shared Capability Analysis</h3>
+            <div className="flex gap-4 text-[10px] uppercase">
+              <span className="inline-flex items-center gap-1.5 text-primary">
+                <span className="h-2 w-2 rounded-sm bg-primary" />
+                {data.userA}
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-secondary">
+                <span className="h-2 w-2 rounded-sm bg-secondary" />
+                {data.userB}
+              </span>
             </div>
           </div>
-          
+
           <ComparisonRadarChart userA={data.userA} userB={data.userB} scores={data.categoryScores} />
         </div>
 
-        {/* Achievements / Badges & Milestones */}
-        <div className="bg-[#0a0a0a]/80 backdrop-blur-xl border border-white/5 rounded-xl p-5 shadow-xl">
-          <h3 className="text-xs font-mono font-bold tracking-wider text-white mb-6 uppercase">BADGES & MILESTONES</h3>
-          
-          <div className="space-y-4">
-            
-            {/* Grandmaster Badge */}
-            <div className="p-4 bg-[#131313]/40 rounded border border-white/5 flex items-center gap-4 transition-colors hover:bg-white/5">
-              <div className="w-10 h-10 rounded bg-tertiary/10 flex items-center justify-center border border-tertiary/20">
-                <Award className="w-5 h-5 text-tertiary" />
-              </div>
-              <div className="flex-1">
-                <h4 className="text-sm font-semibold text-white">Elite Performer</h4>
-                <p className="text-xs text-muted-foreground">Rating higher than 1800 on a platform.</p>
-              </div>
-              <div className="flex -space-x-2">
-                {rating.valA >= 1800 && (
-                  <div className="w-6 h-6 rounded-full border border-[#131313] bg-primary/20 flex items-center justify-center text-[9px] font-bold text-primary uppercase" title={data.userA}>
-                    {getInitials(data.userA)}
-                  </div>
-                )}
-                {rating.valB >= 1800 && (
-                  <div className="w-6 h-6 rounded-full border border-[#131313] bg-secondary/20 flex items-center justify-center text-[9px] font-bold text-secondary uppercase" title={data.userB}>
-                    {getInitials(data.userB)}
-                  </div>
-                )}
-              </div>
-            </div>
+        <div className="space-y-4 rounded-2xl border border-white/10 bg-[#0a0f18]/80 p-5 backdrop-blur-xl">
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-4 w-4 text-tertiary" />
+            <h3 className="text-[11px] font-semibold tracking-[0.18em] text-muted-foreground uppercase">AI Insights</h3>
+          </div>
 
-            {/* Speed Demon / High Accuracy */}
-            <div className="p-4 bg-[#131313]/40 rounded border border-white/5 flex items-center gap-4 transition-colors hover:bg-white/5">
-              <div className="w-10 h-10 rounded bg-primary/10 flex items-center justify-center border border-primary/20">
-                <Zap className="w-5 h-5 text-primary" />
-              </div>
-              <div className="flex-1">
-                <h4 className="text-sm font-semibold text-white">High Efficiency</h4>
-                <p className="text-xs text-muted-foreground">Acceptance rate higher than 70%.</p>
-              </div>
-              <div className="flex -space-x-2">
-                {acceptance.valA >= 70 && (
-                  <div className="w-6 h-6 rounded-full border border-[#131313] bg-primary/20 flex items-center justify-center text-[9px] font-bold text-primary uppercase" title={data.userA}>
-                    {getInitials(data.userA)}
-                  </div>
-                )}
-                {acceptance.valB >= 70 && (
-                  <div className="w-6 h-6 rounded-full border border-[#131313] bg-secondary/20 flex items-center justify-center text-[9px] font-bold text-secondary uppercase" title={data.userB}>
-                    {getInitials(data.userB)}
-                  </div>
-                )}
-              </div>
+          {data.winnerHighlights && (
+            <div className="rounded-xl border border-tertiary/30 bg-tertiary/10 p-3 text-xs text-white">
+              <p className="mb-1 inline-flex items-center gap-1 text-[10px] tracking-[0.15em] text-tertiary uppercase">
+                <Crown className="h-3.5 w-3.5" /> Winner Highlight
+              </p>
+              <p>{data.winnerHighlights}</p>
             </div>
+          )}
 
-            {/* Consistency / Streak Badge */}
-            <div className="p-4 bg-[#131313]/40 rounded border border-white/5 flex items-center gap-4 transition-colors hover:bg-white/5">
-              <div className="w-10 h-10 rounded bg-secondary/10 flex items-center justify-center border border-secondary/20">
-                <Flame className="w-5 h-5 text-secondary animate-pulse" />
-              </div>
-              <div className="flex-1">
-                <h4 className="text-sm font-semibold text-white">Consistency Champ</h4>
-                <p className="text-xs text-muted-foreground">Active days count higher than 15 in the last month.</p>
-              </div>
-              <div className="flex -space-x-2">
-                {activeDays.valA >= 15 && (
-                  <div className="w-6 h-6 rounded-full border border-[#131313] bg-primary/20 flex items-center justify-center text-[9px] font-bold text-primary uppercase" title={data.userA}>
-                    {getInitials(data.userA)}
-                  </div>
-                )}
-                {activeDays.valB >= 15 && (
-                  <div className="w-6 h-6 rounded-full border border-[#131313] bg-secondary/20 flex items-center justify-center text-[9px] font-bold text-secondary uppercase" title={data.userB}>
-                    {getInitials(data.userB)}
-                  </div>
-                )}
-              </div>
+          {aiInsights.length > 0 ? (
+            <div className="space-y-3">
+              {aiInsights.slice(0, 3).map((insight) => (
+                <div key={insight.title} className="rounded-xl border border-white/10 bg-[#10172a] p-3">
+                  <p className="text-xs font-semibold text-primary">{insight.title}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{insight.insight}</p>
+                  <p className="mt-2 text-[10px] text-tertiary">{insight.evidence}</p>
+                </div>
+              ))}
             </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">No AI insight items available for this comparison.</p>
+          )}
 
+          {data.narrative && (
+            <div className="rounded-xl border border-primary/30 bg-primary/10 p-3 text-xs text-white">
+              <p className="mb-1 text-[10px] tracking-[0.15em] text-primary uppercase">Narrative Report</p>
+              <p>{data.narrative}</p>
+            </div>
+          )}
+
+          <div className="grid grid-cols-3 gap-2 border-t border-white/10 pt-3 text-[10px] uppercase">
+            <div className="rounded-lg border border-white/10 bg-[#10172a] p-2">
+              <p className="text-muted-foreground">Easy</p>
+              <p className="mt-1 text-white">
+                {easyMetric?.userAFormatted ?? "-"} / {easyMetric?.userBFormatted ?? "-"}
+              </p>
+            </div>
+            <div className="rounded-lg border border-white/10 bg-[#10172a] p-2">
+              <p className="text-muted-foreground">Medium</p>
+              <p className="mt-1 text-white">
+                {mediumMetric?.userAFormatted ?? "-"} / {mediumMetric?.userBFormatted ?? "-"}
+              </p>
+            </div>
+            <div className="rounded-lg border border-white/10 bg-[#10172a] p-2">
+              <p className="text-muted-foreground">Hard</p>
+              <p className="mt-1 text-white">
+                {hardMetric?.userAFormatted ?? "-"} / {hardMetric?.userBFormatted ?? "-"}
+              </p>
+            </div>
           </div>
         </div>
-
       </section>
 
-      {/* AI Insights Full Block */}
-      {data.aiInsights && data.aiInsights.length > 0 && (
-        <section className="bg-[#0a0a0a]/80 backdrop-blur-xl border border-white/5 rounded-xl p-5 shadow-xl relative overflow-hidden">
-          <div className="absolute top-0 left-0 w-1 h-full bg-gradient-to-b from-primary via-tertiary to-secondary" />
-          <h3 className="text-xs font-mono font-bold tracking-wider text-white flex items-center gap-2 mb-6 uppercase">
-            <MessageSquare className="w-4 h-4 text-primary shrink-0" /> AI COACH NARRATIVE CLASH
-          </h3>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            {data.aiInsights.map((insight, i) => (
-              <div key={i} className="space-y-2 p-3 bg-[#131313]/40 rounded border border-white/5">
-                <h4 className="text-xs font-mono font-bold text-primary uppercase tracking-wide">{insight.title}</h4>
-                <p className="text-muted-foreground text-xs leading-relaxed">{insight.insight}</p>
-                <div className="text-[10px] font-mono font-bold text-tertiary bg-tertiary/10 inline-block px-2 py-0.5 rounded uppercase mt-2">
-                  {insight.evidence}
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* AI Scouting Narrative Report */}
-      {data.narrative && (
-        <section className="bg-gradient-to-br from-[#0e0e0e]/95 via-[#0c0c0c]/95 to-[#131313]/90 border border-primary/20 rounded-xl p-6 shadow-2xl relative overflow-hidden">
-          <div className="absolute top-0 left-0 w-full h-[2px] bg-gradient-to-r from-primary via-tertiary to-secondary" />
-          <h3 className="text-xs font-mono font-bold tracking-wider text-white flex items-center gap-2 mb-4 uppercase">
-            <Swords className="w-4 h-4 text-primary animate-pulse" /> TACTICAL MATCHUP STRENGTHS & WEAKNESSES REPORT
-          </h3>
-          <p className="text-xs md:text-sm text-white/80 leading-relaxed max-w-4xl">
-            {data.narrative}
-          </p>
-          <div className="mt-4 flex items-center gap-2 text-[10px] font-mono text-muted-foreground">
-            <span className="w-2 h-2 rounded-full bg-tertiary animate-pulse"></span>
-            <span>SCENARIO METRIC MATCHUPS GENERATED AND REVIEWED BY DEEP AI ANALYSIS</span>
-          </div>
-        </section>
-      )}
-
+      <section className="rounded-2xl border border-white/10 bg-[#090e17]/70 p-4 text-center text-[10px] tracking-[0.15em] text-muted-foreground uppercase">
+        Precision performance analytics for competitive programming profiles
+      </section>
     </div>
   );
 }
