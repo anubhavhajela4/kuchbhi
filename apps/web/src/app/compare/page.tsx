@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { AppShell } from "@/components/app-shell";
 import { ComparisonSearchBar } from "@/features/comparison/search-bar";
 import { ComparisonView } from "@/features/comparison/comparison-view";
 import { ComparisonResponse } from "@/types/comparison";
@@ -28,21 +29,25 @@ export default function ComparePage() {
   };
 
   return (
-    <div className="min-h-screen pt-24 pb-12 px-4 relative overflow-hidden">
-      {/* Background Gradients */}
-      <div className="fixed inset-0 pointer-events-none -z-10">
-        <div className="absolute top-1/4 left-1/4 w-[500px] h-[500px] bg-blue-500/20 rounded-full mix-blend-screen filter blur-[100px] opacity-50 animate-blob" />
-        <div className="absolute top-1/3 right-1/4 w-[600px] h-[600px] bg-purple-500/20 rounded-full mix-blend-screen filter blur-[120px] opacity-50 animate-blob animation-delay-2000" />
-        <div className="absolute -bottom-32 left-1/2 -translate-x-1/2 w-[800px] h-[400px] bg-pink-500/20 rounded-full mix-blend-screen filter blur-[150px] opacity-30 animate-blob animation-delay-4000" />
+    <AppShell>
+      <div className="relative min-h-screen overflow-x-hidden bg-[#07090f] text-foreground">
+      <div className="pointer-events-none fixed inset-0 -z-10">
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_2px_2px,rgba(173,198,255,0.07)_1px,transparent_0)] bg-[size:36px_36px]" />
+        <div className="absolute left-[-15%] top-[10%] h-[420px] w-[420px] rounded-full bg-primary/15 blur-[120px]" />
+        <div className="absolute right-[-10%] top-[28%] h-[460px] w-[460px] rounded-full bg-secondary/15 blur-[130px]" />
+        <div className="absolute bottom-[-18%] left-1/2 h-[420px] w-[820px] -translate-x-1/2 rounded-full bg-tertiary/10 blur-[120px]" />
       </div>
 
-      <div className="max-w-7xl mx-auto space-y-8">
-        <div className="text-center space-y-4 mb-12">
-          <h1 className="text-5xl md:text-6xl font-black text-transparent bg-clip-text bg-gradient-to-r from-blue-400 via-purple-400 to-pink-400">
-            Head-to-Head Clash
+      <div className="mx-auto w-full max-w-7xl px-4 pb-12 pt-20 md:px-6 md:pt-24">
+        <div className="mb-10 rounded-2xl border border-white/10 bg-[#0b0f1a]/75 p-6 backdrop-blur-xl md:p-8">
+          <p className="mb-3 inline-flex rounded-full border border-primary/30 bg-primary/10 px-3 py-1 text-[10px] font-semibold tracking-[0.16em] text-primary uppercase">
+            Head To Head Intelligence
+          </p>
+          <h1 className="text-4xl font-semibold tracking-tight text-white md:text-5xl">
+            Comparison Command Center
           </h1>
-          <p className="text-xl text-muted-foreground max-w-2xl mx-auto">
-            Pit two coders against each other to see who comes out on top across problem solving, consistency, and contest performance.
+          <p className="mt-3 max-w-3xl text-sm text-muted-foreground md:text-base">
+            Compare two handles across key metrics, category strengths, and AI-backed insights. Results are generated from your current backend response model.
           </p>
         </div>
 
@@ -57,5 +62,6 @@ export default function ComparePage() {
         {data && <ComparisonView data={data} />}
       </div>
     </div>
+    </AppShell>
   );
 }

@@ -20,6 +20,10 @@ func (s *Service) List(ctx context.Context, userID string) ([]ConnectedProfile, 
 	return s.repository.ListConnectedProfilesByUser(ctx, userID)
 }
 
+func (s *Service) GetLeetCodeProfile(ctx context.Context, userID string) (*ConnectedProfile, error) {
+	return s.repository.GetLeetCodeProfile(ctx, userID)
+}
+
 func (s *Service) CreateLeetCodeProfile(ctx context.Context, userID string, handle string) (*ConnectedProfile, error) {
 	handle = strings.TrimSpace(handle)
 	if handle == "" {
@@ -42,6 +46,10 @@ func (s *Service) DeleteLeetCodeProfile(ctx context.Context, userID string) erro
 	return s.repository.DeleteLeetCodeProfile(ctx, userID)
 }
 
+func (s *Service) GetCodeforcesProfile(ctx context.Context, userID string) (*ConnectedProfile, error) {
+	return s.repository.GetCodeforcesProfile(ctx, userID)
+}
+
 func (s *Service) CreateCodeforcesProfile(ctx context.Context, userID string, handle string) (*ConnectedProfile, error) {
 	handle = strings.TrimSpace(handle)
 	if handle == "" {
@@ -62,6 +70,10 @@ func (s *Service) UpdateCodeforcesProfile(ctx context.Context, userID string, ha
 
 func (s *Service) DeleteCodeforcesProfile(ctx context.Context, userID string) error {
 	return s.repository.DeleteCodeforcesProfile(ctx, userID)
+}
+
+func (s *Service) GetCodeChefProfile(ctx context.Context, userID string) (*ConnectedProfile, error) {
+	return s.repository.GetCodeChefProfile(ctx, userID)
 }
 
 func (s *Service) CreateCodeChefProfile(ctx context.Context, userID string, handle string) (*ConnectedProfile, error) {

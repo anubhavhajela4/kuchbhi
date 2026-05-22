@@ -73,6 +73,124 @@ export type DailyPlan = {
   items: DailyPlanItem[];
 };
 
+export type StudyPlanItem = {
+  id: string;
+  title: string;
+  platform: Platform;
+  topic: string;
+  difficulty: string;
+  rating?: number | null;
+  url: string;
+  stage: "Warm-up" | "Core" | "Stretch" | string;
+  teaches: string;
+  reason: string;
+  estimatedMinutes: number;
+  completedAt: string | null;
+};
+
+export type StudyPlanVideo = {
+  title: string;
+  channel: string;
+  url: string;
+  reason: string;
+};
+
+export type TopicMicroLesson = {
+  coreIdea: string;
+  whenToUse: string;
+  commonTrap: string;
+  miniExample: string;
+  checklist: string[];
+};
+
+export type StudyPlanRecentVariety = {
+  windowSize: number;
+  avoidedTopics: string[];
+  topicMix: Array<{
+    topic: string;
+    count: number;
+  }>;
+  summary: string;
+};
+
+export type StudyPlanResponse = {
+  generatedAt: string;
+  date: string;
+  focusTopic: string;
+  focusSummary: string;
+  microLesson: TopicMicroLesson;
+  reason: string;
+  keyPoints: string[];
+  difficultyBand: string;
+  dataConfidence: "high" | "medium" | "low" | string;
+  recentVariety: StudyPlanRecentVariety;
+  selectionLogic: string[];
+  items: StudyPlanItem[];
+  videos: StudyPlanVideo[];
+  coachNotes: string[];
+};
+
+export type StudyPlanTopicResponse = {
+  generatedAt: string;
+  date: string;
+  focusTopic: string;
+  focusSummary: string;
+  microLesson: TopicMicroLesson;
+  reason: string;
+  keyPoints: string[];
+  difficultyBand: string;
+  dataConfidence: "high" | "medium" | "low" | string;
+  recentVariety: StudyPlanRecentVariety;
+  coachNotes: string[];
+  selectionLogic: string[];
+};
+
+export type StudyPlanQuestionsResponse = {
+  generatedAt: string;
+  date: string;
+  focusTopic: string;
+  difficultyBand: string;
+  recentVariety: StudyPlanRecentVariety;
+  selectionLogic: string[];
+  items: StudyPlanItem[];
+};
+
+export type StudyPlanVideosResponse = {
+  generatedAt: string;
+  date: string;
+  focusTopic: string;
+  videos: StudyPlanVideo[];
+};
+
+export type StudyPlanCompletionResponse = {
+  itemId: string;
+  completed: boolean;
+  completedAt: string | null;
+};
+
+export type StudyPlanHistoryItem = {
+  id: string;
+  title: string;
+  platform: Platform;
+  topic: string;
+  stage: string;
+  url: string;
+  completed: boolean;
+  completedAt: string | null;
+};
+
+export type StudyPlanHistoryDay = {
+  date: string;
+  focusTopic: string;
+  completedCount: number;
+  totalCount: number;
+  items: StudyPlanHistoryItem[];
+};
+
+export type StudyPlanHistoryResponse = {
+  days: StudyPlanHistoryDay[];
+};
+
 export type RatingPoint = {
   label: string;
   rating: number;
@@ -122,6 +240,27 @@ export type DashboardResponse = {
   platformSolved: PlatformSolved[];
   topicRadar: TopicRadarPoint[];
   coachInsight: CoachInsight;
+};
+
+export type SyncQueueResponse = {
+  jobId: string;
+  connectedProfileId: string;
+  platform: Platform;
+  status: ConnectedProfile["status"];
+  message: string;
+};
+
+export type SyncJob = {
+  id: string;
+  connectedProfileId: string;
+  userId: string;
+  platform: Platform;
+  handle: string;
+  status: ConnectedProfile["status"];
+  startedAt?: string;
+  finishedAt?: string;
+  error?: string;
+  createdAt: string;
 };
 
 export type ProfileAnalysisResponse = {
@@ -424,6 +563,11 @@ export type FlexCard = {
   badges: string[];
   signatureStats: FlexCardStat[];
   source: "deterministic" | "ai-polished" | string;
+};
+
+export type FlexCardResponse = {
+  generatedAt: string;
+  card: FlexCard;
 };
 
 export type FlexCardMetric = {

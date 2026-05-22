@@ -3,23 +3,24 @@ package leetcode
 import "encoding/json"
 
 type Profile struct {
-	Username          string
-	DisplayName       string
-	AvatarURL         string
-	Ranking           *int
-	Reputation        *int
-	TotalSolved       int
-	EasySolved        int
-	MediumSolved      int
-	HardSolved        int
-	TopicStats        []TopicStat
-	LanguageStats     []LanguageStat
-	Badges            []Badge
-	ContestRanking    *ContestRanking
-	ContestHistory    []ContestHistoryPoint
-	UserCalendar      *UserCalendar
-	RecentSubmissions []RecentSubmission
-	RawPayload        json.RawMessage
+	Username            string
+	DisplayName         string
+	AvatarURL           string
+	Ranking             *int
+	Reputation          *int
+	TotalSolved         int
+	EasySolved          int
+	MediumSolved        int
+	HardSolved          int
+	TopicStats          []TopicStat
+	LanguageStats       []LanguageStat
+	Badges              []Badge
+	ContestRanking      *ContestRanking
+	ContestHistory      []ContestHistoryPoint
+	UserCalendar        *UserCalendar
+	RecentSubmissions   []RecentSubmission
+	AcceptedSubmissions []RecentSubmission
+	RawPayload          json.RawMessage
 }
 
 type TopicStat struct {
@@ -89,11 +90,12 @@ type graphQLError struct {
 }
 
 type graphQLData struct {
-	MatchedUser          *matchedUser          `json:"matchedUser"`
-	UserContestRanking   *userContestRanking   `json:"userContestRanking"`
-	UserContestHistory   []contestHistoryRaw   `json:"userContestRankingHistory"`
-	RecentSubmissionList []recentSubmissionRaw `json:"recentSubmissionList"`
-	Question             *questionRaw          `json:"question"`
+	MatchedUser                  *matchedUser                  `json:"matchedUser"`
+	UserContestRanking           *userContestRanking           `json:"userContestRanking"`
+	UserContestHistory           []contestHistoryRaw           `json:"userContestRankingHistory"`
+	RecentSubmissionList         []recentSubmissionRaw         `json:"recentSubmissionList"`
+	RecentAcceptedSubmissionList []recentAcceptedSubmissionRaw `json:"recentAcSubmissionList"`
+	Question                     *questionRaw                  `json:"question"`
 }
 
 type matchedUser struct {
@@ -182,6 +184,13 @@ type recentSubmissionRaw struct {
 	Timestamp     string `json:"timestamp"`
 	StatusDisplay string `json:"statusDisplay"`
 	Lang          string `json:"lang"`
+}
+
+type recentAcceptedSubmissionRaw struct {
+	ID        string `json:"id"`
+	Title     string `json:"title"`
+	TitleSlug string `json:"titleSlug"`
+	Timestamp string `json:"timestamp"`
 }
 
 type questionRaw struct {

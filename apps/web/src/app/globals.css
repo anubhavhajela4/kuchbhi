@@ -59,3 +59,176 @@ select {
   border-color: hsl(var(--primary));
   box-shadow: 0 0 0 1px hsl(var(--primary) / 0.45), 0 0 18px hsl(var(--primary) / 0.18);
 }
+
+@keyframes study-plan-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes study-plan-sheen {
+  from {
+    transform: translateX(-140%);
+  }
+
+  to {
+    transform: translateX(140%);
+  }
+}
+
+@keyframes auth-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes auth-bar-grow {
+  from {
+    transform: scaleY(0.18);
+  }
+
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes auth-grid-drift {
+  from {
+    background-position: 0 0, 0 0, 0 0, 0 0, 0 0;
+  }
+
+  to {
+    background-position: 56px 56px, 56px 56px, 0 0, 0 0, 0 0;
+  }
+}
+
+.auth-grid-bg {
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    radial-gradient(circle at 18% 18%, rgba(47, 217, 244, 0.16), transparent 28%),
+    radial-gradient(circle at 88% 8%, rgba(221, 183, 255, 0.12), transparent 24%),
+    radial-gradient(circle at 76% 84%, rgba(100, 244, 172, 0.08), transparent 26%);
+  background-size: 56px 56px, 56px 56px, auto, auto, auto;
+  animation: auth-grid-drift 18s linear infinite;
+}
+
+.auth-landing-reveal,
+.auth-mode-panel,
+.auth-chart-card {
+  animation: auth-rise 520ms ease-out both;
+}
+
+.auth-mode-panel {
+  animation-delay: 80ms;
+}
+
+.auth-chart-card {
+  animation-delay: 140ms;
+}
+
+.auth-chart-bar {
+  animation: auth-bar-grow 720ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  transform-origin: bottom;
+}
+
+.study-plan-appear,
+.study-plan-panel,
+.study-plan-question-card,
+.study-plan-video-card {
+  animation: study-plan-rise 420ms ease-out both;
+}
+
+.study-plan-panel {
+  position: relative;
+}
+
+.study-plan-question-card,
+.study-plan-video-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.study-plan-question-card::after,
+.study-plan-video-card::after {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.08), transparent);
+  content: "";
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
+  transform: translateX(-140%);
+}
+
+.study-plan-question-card:hover::after,
+.study-plan-video-card:hover::after {
+  animation: study-plan-sheen 820ms ease-out;
+}
+
+@keyframes compare-flow-to-center {
+  from {
+    stroke-dashoffset: 180;
+  }
+
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes compare-void-pulse {
+  from {
+    box-shadow: 0 0 0 0 rgba(124, 58, 237, 0.25);
+  }
+
+  to {
+    box-shadow: 0 0 0 14px rgba(124, 58, 237, 0);
+  }
+}
+
+.compare-flow-primary,
+.compare-flow-secondary {
+  stroke-dasharray: 4 10;
+  animation: compare-flow-to-center 1.8s linear infinite;
+}
+
+.compare-flow-top {
+  animation-duration: 1.7s;
+}
+
+.compare-flow-bottom {
+  animation-duration: 2.05s;
+  animation-direction: reverse;
+}
+
+.compare-flow-primary {
+  filter: drop-shadow(0 0 8px rgba(96, 165, 250, 0.55));
+}
+
+.compare-flow-secondary {
+  filter: drop-shadow(0 0 8px rgba(192, 132, 252, 0.5));
+}
+
+.compare-void-core {
+  background: radial-gradient(circle at 38% 34%, rgba(59, 130, 246, 0.2), rgba(7, 10, 20, 0.95) 52%, rgba(1, 1, 6, 1) 100%);
+  box-shadow: inset 0 0 24px rgba(15, 23, 42, 0.9), 0 0 22px rgba(59, 130, 246, 0.2);
+}
+
+.compare-void-inner {
+  background: radial-gradient(circle at 30% 30%, rgba(148, 163, 184, 0.2), rgba(2, 6, 23, 0.95) 60%, rgba(1, 2, 8, 1));
+}
+
+.compare-void-halo {
+  border: 1px solid rgba(173, 198, 255, 0.26);
+  animation: compare-void-pulse 2.2s ease-out infinite;
+}

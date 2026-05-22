@@ -6,7 +6,6 @@ import (
 	"net/http"
 
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/auth"
-	"github.com/anubhavhajela4/kuchbhi/services/api/internal/platforms/codeforces"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/profiles"
 )
 
@@ -101,25 +100,23 @@ func handleDeleteCodeforcesProfile(deps Dependencies) http.HandlerFunc {
 
 func handleSyncCodeforcesProfile(deps Dependencies) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if deps.Sync == nil {
-			respondError(w, http.StatusInternalServerError, "sync service is not configured")
+		if deps.ProfilesService == nil {
+			respondError(w, http.StatusInternalServerError, "profile service is not configured")
 			return
 		}
 
 		userID, _ := auth.UserIDFromContext(r.Context())
-		result, err := deps.Sync.SyncCodeforcesProfile(r.Context(), userID)
+		profile, err := deps.ProfilesService.GetCodeforcesProfile(r.Context(), userID)
 		if err != nil {
 			switch {
 			case errors.Is(err, profiles.ErrCodeforcesProfileMissing):
 				respondError(w, http.StatusNotFound, "codeforces profile is not connected")
-			case errors.Is(err, codeforces.ErrProfileNotFound):
-				respondError(w, http.StatusNotFound, "codeforces profile was not found")
 			default:
-				respondError(w, http.StatusBadGateway, err.Error())
+				respondError(w, http.StatusBadRequest, err.Error())
 			}
 			return
 		}
 
-		respondJSON(w, http.StatusOK, result)
+		enqueueProfileSync(r.Context(), w, deps, profile)
 	}
 }

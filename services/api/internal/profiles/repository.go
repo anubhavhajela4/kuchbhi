@@ -76,6 +76,41 @@ func (r *Repository) ListConnectedProfilesByUser(ctx context.Context, userID str
 	return result, nil
 }
 
+func (r *Repository) ListConnectedProfiles(ctx context.Context) ([]ConnectedProfile, error) {
+	rows, err := r.pool.Query(ctx, `
+		SELECT
+			id::text,
+			user_id::text,
+			platform::text,
+			handle,
+			status::text,
+			data_confidence::text,
+			last_synced_at,
+			last_error
+		FROM connected_profiles
+		ORDER BY user_id ASC, platform ASC
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("list all connected profiles: %w", err)
+	}
+	defer rows.Close()
+
+	var result []ConnectedProfile
+	for rows.Next() {
+		profile, err := scanConnectedProfile(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan connected profile: %w", err)
+		}
+		result = append(result, *profile)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate connected profiles: %w", err)
+	}
+
+	return result, nil
+}
+
 func (r *Repository) CreateLeetCodeProfile(ctx context.Context, userID string, handle string) (*ConnectedProfile, error) {
 	row := r.pool.QueryRow(ctx, `
 		INSERT INTO connected_profiles (

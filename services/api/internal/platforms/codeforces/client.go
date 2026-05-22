@@ -137,6 +137,7 @@ func (c *Client) FetchProfile(ctx context.Context, handle string) (*Profile, err
 	return &Profile{
 		Handle:        handle,
 		DisplayName:   composeDisplayName(user.FirstName, user.LastName, user.Handle),
+		AvatarURL:     normalizeCodeforcesImageURL(firstNonEmpty(user.TitlePhoto, user.Avatar)),
 		Rank:          user.Rank,
 		MaxRank:       user.MaxRank,
 		Rating:        user.Rating,
@@ -148,6 +149,26 @@ func (c *Client) FetchProfile(ctx context.Context, handle string) (*Profile, err
 		Problems:      problemByExternalID,
 		RawPayload:    rawPayload,
 	}, nil
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if strings.TrimSpace(value) != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+func normalizeCodeforcesImageURL(value string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return ""
+	}
+	if strings.HasPrefix(value, "//") {
+		return "https:" + value
+	}
+	return value
 }
 
 func (c *Client) fetchUserInfo(ctx context.Context, handle string) (*userInfo, json.RawMessage, error) {
