@@ -68,8 +68,34 @@ jobs:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
 
+    defaults:
+      run:
+        working-directory: ./services/api
+
     steps:
-      - name: Deploy to EC2
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: services/api/go.mod
+          cache: true
+          cache-dependency-path: services/api/go.sum
+
+      - name: Build production binary
+        run: |
+          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o api-server ./cmd/api
+
+      - name: Copy binary to EC2
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ubuntu
+          key: ${{ secrets.EC2_SSH_KEY }}
+          source: "services/api/api-server"
+          target: "/home/ubuntu/kuchbhi/services/api"
+
+      - name: Run migrations and restart service
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.EC2_HOST }}
@@ -78,13 +104,21 @@ jobs:
           script: |
             set -e
 
-            cd ~/kuchbhi
+            cd ~/kuchbhi/services/api
 
-            git fetch origin
-            git reset --hard origin/main
+            set -a
+            if [ -f ../../.env ]; then
+              . ../../.env
+            fi
+            set +a
 
-            cd services/api
-            /usr/local/go/bin/go build -o api-server ./cmd/api
+            if [ -z "${DATABASE_URL:-}" ]; then
+              echo "DATABASE_URL is required"
+              exit 1
+            fi
 
+            /usr/local/go/bin/go run github.com/pressly/goose/v3/cmd/goose@v3.27.1 -dir migrations postgres "$DATABASE_URL" up
+
+            chmod +x api-server
             sudo systemctl restart kuchbhi
             sudo systemctl status kuchbhi --no-pager
