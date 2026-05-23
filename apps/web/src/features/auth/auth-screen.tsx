@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { FormEvent } from "react";
+import type { CSSProperties, FormEvent } from "react";
 import { useState } from "react";
 import {
   Activity,
@@ -555,7 +555,7 @@ function LandingMetric({
         <Icon className="h-4 w-4" aria-hidden="true" />
         <p className="font-mono text-[10px] uppercase">{label}</p>
       </div>
-      <p className="mt-2 text-sm font-semibold">{value}</p>
+      <LockedPreviewValue className="mt-2 text-sm font-semibold" value={value} />
     </div>
   );
 }
@@ -576,22 +576,25 @@ function LandingChart({ activeMode }: { activeMode: AuthMode }) {
         </span>
       </div>
 
-      <div className="mt-5 flex h-36 items-end gap-3">
-        {bars.map((height, index) => (
-          <div className="flex min-w-0 flex-1 flex-col items-center gap-2" key={height + index}>
-            <div className="relative h-32 w-full rounded-t-md bg-white/[0.04]">
-              <div
-                className="auth-chart-bar absolute bottom-0 w-full rounded-t-md"
-                style={{
-                  animationDelay: `${index * 90}ms`,
-                  backgroundColor: index === 5 ? "#64f4ac" : color,
-                  height: `${height}%`,
-                }}
-              />
+      <div className="relative mt-5">
+        <div className="flex h-36 select-none items-end gap-3 blur-[2px] opacity-40">
+          {bars.map((height, index) => (
+            <div className="flex min-w-0 flex-1 flex-col items-center gap-2" key={height + index}>
+              <div className="relative h-32 w-full rounded-t-md bg-white/[0.04]">
+                <div
+                  className="auth-chart-bar absolute bottom-0 w-full rounded-t-md"
+                  style={{
+                    animationDelay: `${index * 90}ms`,
+                    backgroundColor: index === 5 ? "#64f4ac" : color,
+                    height: `${height}%`,
+                  }}
+                />
+              </div>
+              <span className="font-mono text-[9px] text-muted-foreground">D{index + 1}</span>
             </div>
-            <span className="font-mono text-[9px] text-muted-foreground">D{index + 1}</span>
-          </div>
-        ))}
+          ))}
+        </div>
+        <LockedPreviewOverlay />
       </div>
 
       <div className="mt-4 grid grid-cols-3 gap-2">
@@ -607,9 +610,56 @@ function MiniSignal({ label, tone, value }: { label: string; tone: string; value
   return (
     <div className="rounded-md border border-white/10 bg-white/[0.03] p-2">
       <p className="font-mono text-[9px] uppercase text-muted-foreground">{label}</p>
-      <p className="mt-1 text-sm font-semibold capitalize" style={{ color: tone }}>
+      <LockedPreviewValue
+        className="mt-1 text-sm font-semibold capitalize"
+        style={{ color: tone }}
+        value={value}
+      />
+    </div>
+  );
+}
+
+function LockedPreviewValue({
+  className = "",
+  style,
+  value,
+}: {
+  className?: string;
+  style?: CSSProperties;
+  value: string;
+}) {
+  return (
+    <span
+      className={`group/locked relative inline-flex w-fit items-center justify-center ${className}`}
+      title="Sign up to know yours"
+    >
+      <span aria-hidden="true" className="select-none blur-[3px] opacity-35" style={style}>
         {value}
-      </p>
+      </span>
+      <span className="pointer-events-none absolute left-1/2 top-1/2 inline-flex h-5 w-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-black/35 text-white/70 shadow-sm backdrop-blur-sm transition group-hover/locked:border-primary/50 group-hover/locked:text-primary">
+        <LockKeyhole className="h-3 w-3" aria-hidden="true" />
+      </span>
+      <span className="pointer-events-none absolute -top-8 left-1/2 z-20 whitespace-nowrap rounded-md border border-white/10 bg-black/90 px-2 py-1 text-[10px] font-semibold text-white opacity-0 shadow-lg transition group-hover/locked:opacity-100">
+        Sign up to know yours
+      </span>
+      <span className="sr-only">Sign up to know yours</span>
+    </span>
+  );
+}
+
+function LockedPreviewOverlay() {
+  return (
+    <div
+      className="group/locked absolute inset-0 z-10 flex items-center justify-center rounded-lg bg-black/5"
+      title="Sign up to know yours"
+    >
+      <span className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-black/35 text-white/75 shadow-sm backdrop-blur-sm transition group-hover/locked:border-primary/50 group-hover/locked:text-primary">
+        <LockKeyhole className="h-4 w-4" aria-hidden="true" />
+      </span>
+      <span className="pointer-events-none absolute left-1/2 top-1/2 mt-8 -translate-x-1/2 whitespace-nowrap rounded-md border border-white/10 bg-black/90 px-2 py-1 text-[10px] font-semibold text-white opacity-0 shadow-lg transition group-hover/locked:opacity-100">
+        Sign up to know yours
+      </span>
+      <span className="sr-only">Sign up to know yours</span>
     </div>
   );
 }
@@ -681,9 +731,11 @@ function AuthModeVisual({
             <h3 className="mt-1 text-sm font-semibold">{highlight.title}</h3>
           </div>
         </div>
-        <p className="text-3xl font-black leading-none" style={{ color: accent }}>
-          {highlight.metric}
-        </p>
+        <LockedPreviewValue
+          className="text-3xl font-black leading-none"
+          style={{ color: accent }}
+          value={highlight.metric}
+        />
       </div>
       <p className="mt-3 text-xs leading-5 text-muted-foreground">{highlight.detail}</p>
     </div>

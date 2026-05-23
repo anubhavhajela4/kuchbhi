@@ -6,6 +6,9 @@ import type {
   ConnectedProfile,
   DashboardResponse,
   Platform,
+  ProfileAnalysisResponse,
+  StudyPlanItem,
+  StudyPlanQuestionsResponse,
   SyncJob,
   SyncQueueResponse,
 } from "@/types/api";
@@ -22,11 +25,34 @@ export function useDashboardData() {
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [submittingProfile, setSubmittingProfile] = useState(false);
   const [syncingProfile, setSyncingProfile] = useState<SyncTarget | null>(null);
+  const [analysis, setAnalysis] = useState<ProfileAnalysisResponse | null>(null);
+  const [featuredQuestion, setFeaturedQuestion] = useState<StudyPlanItem | null>(null);
+  const [enhancementLoading, setEnhancementLoading] = useState(false);
 
   const loadDashboard = useCallback(async () => {
     const response = await apiGet<DashboardResponse>("/dashboard");
     setDashboard(response);
     setProfiles(response.profiles || []);
+  }, []);
+
+  const loadDashboardEnhancements = useCallback(async () => {
+    try {
+      setEnhancementLoading(true);
+      const [analysisResult, questionsResult] = await Promise.allSettled([
+        apiGet<ProfileAnalysisResponse>("/analysis/profile"),
+        apiGet<StudyPlanQuestionsResponse>("/study-plan/questions"),
+      ]);
+
+      if (analysisResult.status === "fulfilled") {
+        setAnalysis(analysisResult.value);
+      }
+
+      if (questionsResult.status === "fulfilled") {
+        setFeaturedQuestion(selectMediumStudyQuestion(questionsResult.value.items));
+      }
+    } finally {
+      setEnhancementLoading(false);
+    }
   }, []);
 
   useEffect(() => {
@@ -43,6 +69,7 @@ export function useDashboardData() {
 
       try {
         await loadDashboard();
+        void loadDashboardEnhancements();
       } catch (err) {
         console.error("Failed to fetch dashboard data:", err);
       } finally {
@@ -51,7 +78,7 @@ export function useDashboardData() {
     }
 
     loadData();
-  }, [loadDashboard]);
+  }, [loadDashboard, loadDashboardEnhancements]);
 
   function isSyncEnabledPlatform(platform: Platform): boolean {
     return syncEnabledPlatforms.includes(platform);
@@ -101,6 +128,7 @@ export function useDashboardData() {
             : `${label} sync complete. Dashboard refreshed with latest data.`,
         );
         await loadDashboard();
+        void loadDashboardEnhancements();
         return;
       }
 
@@ -115,6 +143,7 @@ export function useDashboardData() {
 
     setSyncMessage(`${label} sync is still running. Refresh later for the latest data.`);
     await loadDashboard();
+    void loadDashboardEnhancements();
   }
 
   async function saveProfile(platform: Platform, handle: string) {
@@ -162,6 +191,7 @@ export function useDashboardData() {
       }
 
       await loadDashboard();
+      void loadDashboardEnhancements();
       return true;
     } catch (err) {
       const error = err as Error;
@@ -236,6 +266,7 @@ export function useDashboardData() {
         startSyncPolling(queuedJobs, "Initial profile");
       }
       await loadDashboard();
+      void loadDashboardEnhancements();
       return true;
     } catch (err) {
       const error = err as Error;
@@ -326,6 +357,7 @@ export function useDashboardData() {
         await waitForSyncJobs(queuedJobs, "All profile");
       } else {
         await loadDashboard();
+        void loadDashboardEnhancements();
       }
     } catch (err) {
       const error = err as Error;
@@ -346,6 +378,7 @@ export function useDashboardData() {
       setProfiles((prev) => prev.filter((item) => item.id !== profile.id));
       setSyncMessage(`${platformLabels[profile.platform]} profile removed.`);
       await loadDashboard();
+      void loadDashboardEnhancements();
     } catch (err) {
       const error = err as Error;
       setSyncMessage(`Remove failed: ${error.message}`);
@@ -353,7 +386,10 @@ export function useDashboardData() {
   }
 
   return {
+    analysis,
     dashboard,
+    enhancementLoading,
+    featuredQuestion,
     loading,
     profiles,
     removeProfile,
@@ -370,6 +406,18 @@ export function useDashboardData() {
 
 function isTerminalSyncJob(job: SyncJob) {
   return job.status === "active" || job.status === "failed";
+}
+
+function selectMediumStudyQuestion(items: StudyPlanItem[]) {
+  if (items.length === 0) {
+    return null;
+  }
+
+  return (
+    items.find((item) => item.stage.toLowerCase() === "core") ??
+    items.find((item) => item.difficulty.toLowerCase().includes("medium")) ??
+    items[Math.min(1, items.length - 1)]
+  );
 }
 
 function sleep(durationMs: number) {
