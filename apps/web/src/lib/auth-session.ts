@@ -54,6 +54,23 @@ export function clearAuthToken() {
   sessionStorage.removeItem(authTokenKey);
 }
 
+export function signOut(apiBaseUrl: string | undefined) {
+  clearAuthToken();
+
+  if (typeof window === "undefined" || !apiBaseUrl) {
+    return Promise.resolve();
+  }
+
+  return fetch(`${apiBaseUrl}/auth/logout`, {
+    credentials: "include",
+    keepalive: true,
+    method: "POST",
+  }).then(
+    () => undefined,
+    () => undefined,
+  );
+}
+
 export function setPendingRememberMe(remember: boolean) {
   if (typeof window === "undefined") {
     return;
@@ -62,7 +79,7 @@ export function setPendingRememberMe(remember: boolean) {
   localStorage.setItem(pendingRememberMeKey, remember ? "true" : "false");
 }
 
-export function consumePendingRememberMe(defaultValue = true) {
+export function consumePendingRememberMe(defaultValue = false) {
   if (typeof window === "undefined") {
     return defaultValue;
   }
@@ -75,4 +92,3 @@ export function consumePendingRememberMe(defaultValue = true) {
 
   return raw === "true";
 }
-

@@ -3,10 +3,16 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-import { clearAuthToken } from "@/lib/auth-session";
+import { apiBaseUrl } from "@/lib/api";
+import { signOut } from "@/lib/auth-session";
 
 export function AppNavbar() {
   const pathname = usePathname();
+
+  async function handleSignOut() {
+    await signOut(apiBaseUrl);
+    window.location.assign("/");
+  }
 
   const linkClass = (href: string) => {
     const isActive =
@@ -34,13 +40,15 @@ export function AppNavbar() {
           <Link href="/study-plan" className={linkClass("/study-plan")}>
             Study Plan
           </Link>
-          <Link
-            href="/"
+          <button
             className="rounded-md border border-white/10 px-3 py-2 hover:text-primary"
-            onClick={clearAuthToken}
+            onClick={() => {
+              void handleSignOut();
+            }}
+            type="button"
           >
             Sign out
-          </Link>
+          </button>
         </nav>
       </div>
     </header>

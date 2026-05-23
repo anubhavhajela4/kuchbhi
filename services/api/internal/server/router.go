@@ -72,6 +72,7 @@ func NewRouter(deps Dependencies) http.Handler {
 		r.Post("/verify", handleVerify(deps))
 		r.Post("/forgot-password", handleForgotPassword(deps))
 		r.Post("/reset-password", handleResetPassword(deps))
+		r.Post("/logout", handleLogout(deps))
 		r.Get("/oauth/{provider}", handleOAuthLogin(deps))
 		r.Get("/oauth/{provider}/callback", handleOAuthCallback(deps))
 	})
@@ -266,6 +267,13 @@ func handleResetPassword(deps Dependencies) http.HandlerFunc {
 	}
 }
 
+func handleLogout(deps Dependencies) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		http.SetCookie(w, expiredAuthCookie(deps.Config))
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
 func handleOAuthLogin(deps Dependencies) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		provider := chi.URLParam(r, "provider")
@@ -297,15 +305,7 @@ func handleOAuthCallback(deps Dependencies) http.HandlerFunc {
 			return
 		}
 
-		http.SetCookie(w, &http.Cookie{
-			Name:     "auth_token",
-			Value:    token,
-			Path:     "/",
-			MaxAge:   int(auth.TokenDuration(rememberMe).Seconds()),
-			HttpOnly: true,
-			SameSite: http.SameSiteNoneMode,
-			Secure:   deps.Config.Env != "local",
-		})
+		http.SetCookie(w, authCookie(token, rememberMe, deps.Config))
 
 		finalRedirectURL, err := buildOAuthDashboardRedirect(redirectURL, token)
 		if err != nil {
@@ -315,6 +315,29 @@ func handleOAuthCallback(deps Dependencies) http.HandlerFunc {
 		}
 		http.Redirect(w, r, finalRedirectURL, http.StatusTemporaryRedirect)
 	}
+}
+
+func authCookie(token string, rememberMe bool, cfg config.Config) *http.Cookie {
+	cookie := &http.Cookie{
+		Name:     "auth_token",
+		Value:    token,
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteNoneMode,
+		Secure:   cfg.Env != "local",
+	}
+	if rememberMe {
+		cookie.MaxAge = int(auth.RememberedSessionDuration.Seconds())
+	}
+
+	return cookie
+}
+
+func expiredAuthCookie(cfg config.Config) *http.Cookie {
+	cookie := authCookie("", false, cfg)
+	cookie.MaxAge = -1
+	cookie.Expires = time.Unix(0, 0)
+	return cookie
 }
 
 func buildOAuthDashboardRedirect(baseURL string, token string) (string, error) {

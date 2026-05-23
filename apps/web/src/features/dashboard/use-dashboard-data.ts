@@ -64,7 +64,7 @@ export function useDashboardData() {
       );
       const urlToken = searchParams.get("token") || hashParams.get("token");
       if (urlToken) {
-        storeAuthToken(urlToken, { remember: consumePendingRememberMe(true) });
+        storeAuthToken(urlToken, { remember: consumePendingRememberMe(false) });
         window.history.replaceState({}, document.title, "/dashboard");
       }
 

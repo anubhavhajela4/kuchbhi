@@ -17,7 +17,8 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
-import { clearAuthToken } from "@/lib/auth-session";
+import { apiBaseUrl } from "@/lib/api";
+import { signOut } from "@/lib/auth-session";
 
 type AppShellProps = {
   children: ReactNode;
@@ -40,6 +41,12 @@ const profileActions = [
 export function AppShell({ children }: AppShellProps) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
+
+  async function handleSignOut() {
+    setMenuOpen(false);
+    await signOut(apiBaseUrl);
+    window.location.assign("/");
+  }
 
   return (
     <main className="min-h-screen bg-background text-foreground">
@@ -101,17 +108,16 @@ export function AppShell({ children }: AppShellProps) {
                   </div>
 
                   <div className="mt-2 border-t border-white/10 pt-2">
-                    <Link
+                    <button
                       className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold text-muted-foreground transition hover:bg-white/[0.04] hover:text-primary"
-                      href="/"
                       onClick={() => {
-                        clearAuthToken();
-                        setMenuOpen(false);
+                        void handleSignOut();
                       }}
+                      type="button"
                     >
                       <LogOut className="h-4 w-4" aria-hidden="true" />
                       Sign out
-                    </Link>
+                    </button>
                   </div>
                 </nav>
               </div>
