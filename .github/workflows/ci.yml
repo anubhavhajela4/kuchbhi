@@ -82,20 +82,24 @@ jobs:
           cache: true
           cache-dependency-path: services/api/go.sum
 
-      - name: Build production binary
+      - name: Build API binary
         run: |
           GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o api-server ./cmd/api
 
-      - name: Copy binary to EC2
+      - name: Build Worker binary
+        run: |
+          GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -o worker ./cmd/worker
+
+      - name: Copy binaries to EC2
         uses: appleboy/scp-action@v0.1.7
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ubuntu
           key: ${{ secrets.EC2_SSH_KEY }}
-          source: "services/api/api-server"
+          source: "services/api/api-server,services/api/worker"
           target: "/home/ubuntu/kuchbhi/services/api"
 
-      - name: Run migrations and restart service
+      - name: Run migrations and restart services
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.EC2_HOST }}
@@ -120,5 +124,10 @@ jobs:
             ~/go/bin/goose -dir migrations postgres "$DATABASE_URL" up
 
             chmod +x api-server
+            chmod +x worker
+
             sudo systemctl restart kuchbhi
+            sudo systemctl restart kuchbhi-worker
+
             sudo systemctl status kuchbhi --no-pager
+            sudo systemctl status kuchbhi-worker --no-pager
