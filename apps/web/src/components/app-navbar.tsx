@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { clearAuthToken } from "@/lib/auth-session";
+
 export function AppNavbar() {
   const pathname = usePathname();
 
@@ -32,7 +34,11 @@ export function AppNavbar() {
           <Link href="/study-plan" className={linkClass("/study-plan")}>
             Study Plan
           </Link>
-          <Link href="/" className="rounded-md border border-white/10 px-3 py-2 hover:text-primary">
+          <Link
+            href="/"
+            className="rounded-md border border-white/10 px-3 py-2 hover:text-primary"
+            onClick={clearAuthToken}
+          >
             Sign out
           </Link>
         </nav>

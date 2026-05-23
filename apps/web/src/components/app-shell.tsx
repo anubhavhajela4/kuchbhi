@@ -17,6 +17,8 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
+import { clearAuthToken } from "@/lib/auth-session";
+
 type AppShellProps = {
   children: ReactNode;
 };
@@ -103,7 +105,7 @@ export function AppShell({ children }: AppShellProps) {
                       className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm font-semibold text-muted-foreground transition hover:bg-white/[0.04] hover:text-primary"
                       href="/"
                       onClick={() => {
-                        localStorage.removeItem("auth_token");
+                        clearAuthToken();
                         setMenuOpen(false);
                       }}
                     >

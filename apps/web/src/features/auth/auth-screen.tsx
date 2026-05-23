@@ -21,6 +21,7 @@ import {
   Workflow,
 } from "lucide-react";
 import { apiBaseUrl, apiPost } from "@/lib/api";
+import { setPendingRememberMe, storeAuthToken } from "@/lib/auth-session";
 import { useRouter } from "next/navigation";
 
 type AuthMode =
@@ -192,6 +193,7 @@ export function AuthScreen({ mode: initialMode }: AuthScreenProps) {
   const [showPassword, setShowPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [messageType, setMessageType] = useState<"error" | "success">("error");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -240,15 +242,17 @@ export function AuthScreen({ mode: initialMode }: AuthScreenProps) {
         const res = await apiPost<{ token: string }>("/auth/verify", {
           email,
           code: otp,
+          remember_me: rememberMe,
         });
-        localStorage.setItem("auth_token", res.token);
+        storeAuthToken(res.token, { remember: rememberMe });
         router.push("/dashboard");
       } else if (mode === "sign-in") {
         const res = await apiPost<{ token: string }>("/auth/login", {
           email,
           password,
+          remember_me: rememberMe,
         });
-        localStorage.setItem("auth_token", res.token);
+        storeAuthToken(res.token, { remember: rememberMe });
         router.push("/dashboard");
       } else if (mode === "forgot-password") {
         await apiPost("/auth/forgot-password", { email });
@@ -298,8 +302,13 @@ export function AuthScreen({ mode: initialMode }: AuthScreenProps) {
   }
 
   function handleOAuth(provider: OAuthProvider) {
+    setPendingRememberMe(rememberMe);
     const redirectUrl = typeof window !== "undefined" ? window.location.origin : "";
-    window.location.href = `${apiBaseUrl}/auth/oauth/${provider}?redirect_url=${encodeURIComponent(redirectUrl)}`;
+    const params = new URLSearchParams({
+      redirect_url: redirectUrl,
+      remember_me: rememberMe ? "true" : "false",
+    });
+    window.location.href = `${apiBaseUrl}/auth/oauth/${provider}?${params.toString()}`;
   }
 
   function handleAlternate() {
@@ -409,19 +418,32 @@ export function AuthScreen({ mode: initialMode }: AuthScreenProps) {
               />
             )}
 
-            {/* Forgot password link - sign-in only */}
-            {mode === "sign-in" && (
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  className="text-xs text-primary hover:underline"
-                  onClick={() => {
-                    setMessage(null);
-                    setMode("forgot-password");
-                  }}
+            {(mode === "sign-in" || mode === "register" || mode === "verify") && (
+              <div className="flex items-center justify-between gap-3 text-xs">
+                <label
+                  className="inline-flex cursor-pointer items-center gap-2 text-muted-foreground transition hover:text-primary"
+                  title="Keep this browser signed in for 30 days"
                 >
-                  Forgot password?
-                </button>
+                  <input
+                    checked={rememberMe}
+                    className="h-3.5 w-3.5 rounded border-white/20 bg-black accent-primary"
+                    onChange={(event) => setRememberMe(event.target.checked)}
+                    type="checkbox"
+                  />
+                  Remember me
+                </label>
+                {mode === "sign-in" ? (
+                  <button
+                    type="button"
+                    className="text-primary hover:underline"
+                    onClick={() => {
+                      setMessage(null);
+                      setMode("forgot-password");
+                    }}
+                  >
+                    Forgot password?
+                  </button>
+                ) : null}
               </div>
             )}
 

@@ -49,7 +49,7 @@ func NewOAuthService(cfg config.Config, queries *generated.Queries, provider *Pr
 	}
 }
 
-func (s *OAuthService) GetAuthURL(provider string, redirectURL string) (string, error) {
+func (s *OAuthService) GetAuthURL(provider string, redirectURL string, rememberMe bool) (string, error) {
 	conf, err := s.configForProvider(provider)
 	if err != nil {
 		return "", err
@@ -60,7 +60,7 @@ func (s *OAuthService) GetAuthURL(provider string, redirectURL string) (string, 
 		return "", err
 	}
 
-	state, err := s.provider.GenerateOAuthState(provider, normalizedRedirectURL)
+	state, err := s.provider.GenerateOAuthState(provider, normalizedRedirectURL, rememberMe)
 	if err != nil {
 		return "", err
 	}
@@ -68,30 +68,30 @@ func (s *OAuthService) GetAuthURL(provider string, redirectURL string) (string, 
 	return conf.AuthCodeURL(state), nil
 }
 
-func (s *OAuthService) HandleCallback(ctx context.Context, provider, code, state string) (string, string, error) {
-	redirectURL, err := s.provider.ValidateOAuthState(state, provider)
+func (s *OAuthService) HandleCallback(ctx context.Context, provider, code, state string) (string, string, bool, error) {
+	redirectURL, rememberMe, err := s.provider.ValidateOAuthState(state, provider)
 	if err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
 	redirectURL, err = s.normalizeRedirectURL(redirectURL)
 	if err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
 
 	conf, err := s.configForProvider(provider)
 	if err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
 
 	token, err := conf.Exchange(ctx, code)
 	if err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
 
 	client := conf.Client(ctx, token)
 	email, externalID, err := s.getUserInfo(ctx, provider, client)
 	if err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
 
 	// Find or Create User
@@ -119,12 +119,12 @@ func (s *OAuthService) HandleCallback(ctx context.Context, provider, code, state
 
 		user, err = s.queries.UpsertUser(ctx, params)
 		if err != nil {
-			return "", "", err
+			return "", "", false, err
 		}
 	}
 
-	tokenString, err := s.provider.GenerateToken(user.ID)
-	return tokenString, redirectURL, err
+	tokenString, err := s.provider.GenerateTokenWithDuration(user.ID, TokenDuration(rememberMe))
+	return tokenString, redirectURL, rememberMe, err
 }
 
 func (s *OAuthService) configForProvider(provider string) (*oauth2.Config, error) {

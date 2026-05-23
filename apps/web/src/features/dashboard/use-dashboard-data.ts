@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { emptyDashboard, platformLabels } from "@/features/dashboard/constants";
 import { apiDelete, apiGet, apiPatch, apiPost } from "@/lib/api";
+import { consumePendingRememberMe, storeAuthToken } from "@/lib/auth-session";
 import type {
   ConnectedProfile,
   DashboardResponse,
@@ -63,7 +64,7 @@ export function useDashboardData() {
       );
       const urlToken = searchParams.get("token") || hashParams.get("token");
       if (urlToken) {
-        localStorage.setItem("auth_token", urlToken);
+        storeAuthToken(urlToken, { remember: consumePendingRememberMe(true) });
         window.history.replaceState({}, document.title, "/dashboard");
       }
 

@@ -187,8 +187,9 @@ func handleRegister(deps Dependencies) http.HandlerFunc {
 
 func handleLogin(deps Dependencies) http.HandlerFunc {
 	type request struct {
-		Email    string `json:"email"`
-		Password string `json:"password"`
+		Email      string `json:"email"`
+		Password   string `json:"password"`
+		RememberMe bool   `json:"remember_me"`
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req request
@@ -196,7 +197,7 @@ func handleLogin(deps Dependencies) http.HandlerFunc {
 			respondError(w, http.StatusBadRequest, "invalid request body")
 			return
 		}
-		token, err := deps.AuthService.Login(r.Context(), req.Email, req.Password)
+		token, err := deps.AuthService.Login(r.Context(), req.Email, req.Password, req.RememberMe)
 		if err != nil {
 			respondError(w, http.StatusUnauthorized, err.Error())
 			return
@@ -207,8 +208,9 @@ func handleLogin(deps Dependencies) http.HandlerFunc {
 
 func handleVerify(deps Dependencies) http.HandlerFunc {
 	type request struct {
-		Email string `json:"email"`
-		Code  string `json:"code"`
+		Email      string `json:"email"`
+		Code       string `json:"code"`
+		RememberMe bool   `json:"remember_me"`
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req request
@@ -216,7 +218,7 @@ func handleVerify(deps Dependencies) http.HandlerFunc {
 			respondError(w, http.StatusBadRequest, "invalid request body")
 			return
 		}
-		token, err := deps.AuthService.VerifyOTP(r.Context(), req.Email, req.Code)
+		token, err := deps.AuthService.VerifyOTP(r.Context(), req.Email, req.Code, req.RememberMe)
 		if err != nil {
 			respondError(w, http.StatusUnauthorized, err.Error())
 			return
@@ -268,7 +270,8 @@ func handleOAuthLogin(deps Dependencies) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		provider := chi.URLParam(r, "provider")
 		redirectURL := r.URL.Query().Get("redirect_url")
-		url, err := deps.OAuthService.GetAuthURL(provider, redirectURL)
+		rememberMe := strings.EqualFold(r.URL.Query().Get("remember_me"), "true")
+		url, err := deps.OAuthService.GetAuthURL(provider, redirectURL, rememberMe)
 		if err != nil {
 			respondError(w, http.StatusBadRequest, err.Error())
 			return
@@ -287,7 +290,7 @@ func handleOAuthCallback(deps Dependencies) http.HandlerFunc {
 			return
 		}
 
-		token, redirectURL, err := deps.OAuthService.HandleCallback(r.Context(), provider, code, state)
+		token, redirectURL, rememberMe, err := deps.OAuthService.HandleCallback(r.Context(), provider, code, state)
 		if err != nil {
 			deps.Logger.Error("OAuth callback failed", "error", err, "provider", provider)
 			http.Redirect(w, r, fmt.Sprintf("%s/?error=oauth_failed", deps.Config.WebBaseURL), http.StatusTemporaryRedirect)
@@ -298,7 +301,7 @@ func handleOAuthCallback(deps Dependencies) http.HandlerFunc {
 			Name:     "auth_token",
 			Value:    token,
 			Path:     "/",
-			MaxAge:   int((72 * time.Hour).Seconds()),
+			MaxAge:   int(auth.TokenDuration(rememberMe).Seconds()),
 			HttpOnly: true,
 			SameSite: http.SameSiteNoneMode,
 			Secure:   deps.Config.Env != "local",
