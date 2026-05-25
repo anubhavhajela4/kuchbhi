@@ -215,7 +215,7 @@ export function DashboardView() {
                 <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-tertiary">
                   your cp snapshot
                 </p>
-                <h1 className="mt-4 max-w-2xl text-4xl font-bold leading-[1.05] sm:text-5xl">
+                <h1 className="mt-4 max-w-2xl text-4xl font-bold leading-[1.05] sm:text-5xl break-words whitespace-normal">
                   {coachInsight.greeting}
                 </h1>
                 <p className="mt-5 max-w-2xl text-base leading-8 text-muted-foreground">
