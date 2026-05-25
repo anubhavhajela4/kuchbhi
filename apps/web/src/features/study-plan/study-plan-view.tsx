@@ -17,6 +17,7 @@ import {
 import { KineticLoader } from "@/components/kinetic-loader";
 import { platformColors, platformLabels } from "@/features/dashboard/constants";
 import { apiGet, apiPatch } from "@/lib/api";
+import { difficultyBackgroundColor, difficultyColor } from "@/lib/difficulty";
 import type {
   StudyPlanCompletionResponse,
   StudyPlanHistoryDay,
@@ -437,6 +438,7 @@ function ProblemPlanCard({
 }) {
   const color = stageColor(item.stage);
   const platformColor = platformColors[item.platform] ?? "#c8d3ff";
+  const difficulty = difficultyLabel(item);
   const isDone = Boolean(item.completedAt);
 
   return (
@@ -465,8 +467,15 @@ function ProblemPlanCard({
               >
                 {platformLabels[item.platform] ?? item.platform}
               </span>
-              <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-1 font-mono text-[10px] uppercase text-muted-foreground">
-                {difficultyLabel(item)}
+              <span
+                className="rounded-full border border-white/10 px-2 py-1 font-mono text-[10px] uppercase"
+                style={{
+                  backgroundColor: difficultyBackgroundColor(difficulty),
+                  borderColor: `${difficultyColor(difficulty, "#ffffff")}22`,
+                  color: difficultyColor(difficulty, "rgb(156 163 175)"),
+                }}
+              >
+                {difficulty}
               </span>
             </div>
             <h2 className={`mt-2 truncate text-xl font-semibold ${isDone ? "text-muted-foreground line-through" : ""}`}>

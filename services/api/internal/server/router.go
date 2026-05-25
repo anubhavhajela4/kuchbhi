@@ -72,6 +72,7 @@ func NewRouter(deps Dependencies) http.Handler {
 		r.Post("/verify", handleVerify(deps))
 		r.Post("/forgot-password", handleForgotPassword(deps))
 		r.Post("/reset-password", handleResetPassword(deps))
+		r.Post("/logout", handleLogout(deps))
 		r.Get("/oauth/{provider}", handleOAuthLogin(deps))
 		r.Get("/oauth/{provider}/callback", handleOAuthCallback(deps))
 	})
@@ -187,8 +188,9 @@ func handleRegister(deps Dependencies) http.HandlerFunc {
 
 func handleLogin(deps Dependencies) http.HandlerFunc {
 	type request struct {
-		Email    string `json:"email"`
-		Password string `json:"password"`
+		Email      string `json:"email"`
+		Password   string `json:"password"`
+		RememberMe bool   `json:"remember_me"`
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req request
@@ -196,7 +198,7 @@ func handleLogin(deps Dependencies) http.HandlerFunc {
 			respondError(w, http.StatusBadRequest, "invalid request body")
 			return
 		}
-		token, err := deps.AuthService.Login(r.Context(), req.Email, req.Password)
+		token, err := deps.AuthService.Login(r.Context(), req.Email, req.Password, req.RememberMe)
 		if err != nil {
 			respondError(w, http.StatusUnauthorized, err.Error())
 			return
@@ -207,8 +209,9 @@ func handleLogin(deps Dependencies) http.HandlerFunc {
 
 func handleVerify(deps Dependencies) http.HandlerFunc {
 	type request struct {
-		Email string `json:"email"`
-		Code  string `json:"code"`
+		Email      string `json:"email"`
+		Code       string `json:"code"`
+		RememberMe bool   `json:"remember_me"`
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req request
@@ -216,7 +219,7 @@ func handleVerify(deps Dependencies) http.HandlerFunc {
 			respondError(w, http.StatusBadRequest, "invalid request body")
 			return
 		}
-		token, err := deps.AuthService.VerifyOTP(r.Context(), req.Email, req.Code)
+		token, err := deps.AuthService.VerifyOTP(r.Context(), req.Email, req.Code, req.RememberMe)
 		if err != nil {
 			respondError(w, http.StatusUnauthorized, err.Error())
 			return
@@ -264,11 +267,19 @@ func handleResetPassword(deps Dependencies) http.HandlerFunc {
 	}
 }
 
+func handleLogout(deps Dependencies) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		http.SetCookie(w, expiredAuthCookie(deps.Config))
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
 func handleOAuthLogin(deps Dependencies) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		provider := chi.URLParam(r, "provider")
 		redirectURL := r.URL.Query().Get("redirect_url")
-		url, err := deps.OAuthService.GetAuthURL(provider, redirectURL)
+		rememberMe := strings.EqualFold(r.URL.Query().Get("remember_me"), "true")
+		url, err := deps.OAuthService.GetAuthURL(provider, redirectURL, rememberMe)
 		if err != nil {
 			respondError(w, http.StatusBadRequest, err.Error())
 			return
@@ -287,22 +298,14 @@ func handleOAuthCallback(deps Dependencies) http.HandlerFunc {
 			return
 		}
 
-		token, redirectURL, err := deps.OAuthService.HandleCallback(r.Context(), provider, code, state)
+		token, redirectURL, rememberMe, err := deps.OAuthService.HandleCallback(r.Context(), provider, code, state)
 		if err != nil {
 			deps.Logger.Error("OAuth callback failed", "error", err, "provider", provider)
 			http.Redirect(w, r, fmt.Sprintf("%s/?error=oauth_failed", deps.Config.WebBaseURL), http.StatusTemporaryRedirect)
 			return
 		}
 
-		http.SetCookie(w, &http.Cookie{
-			Name:     "auth_token",
-			Value:    token,
-			Path:     "/",
-			MaxAge:   int((72 * time.Hour).Seconds()),
-			HttpOnly: true,
-			SameSite: http.SameSiteNoneMode,
-			Secure:   deps.Config.Env != "local",
-		})
+		http.SetCookie(w, authCookie(token, rememberMe, deps.Config))
 
 		finalRedirectURL, err := buildOAuthDashboardRedirect(redirectURL, token)
 		if err != nil {
@@ -312,6 +315,29 @@ func handleOAuthCallback(deps Dependencies) http.HandlerFunc {
 		}
 		http.Redirect(w, r, finalRedirectURL, http.StatusTemporaryRedirect)
 	}
+}
+
+func authCookie(token string, rememberMe bool, cfg config.Config) *http.Cookie {
+	cookie := &http.Cookie{
+		Name:     "auth_token",
+		Value:    token,
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteNoneMode,
+		Secure:   cfg.Env != "local",
+	}
+	if rememberMe {
+		cookie.MaxAge = int(auth.RememberedSessionDuration.Seconds())
+	}
+
+	return cookie
+}
+
+func expiredAuthCookie(cfg config.Config) *http.Cookie {
+	cookie := authCookie("", false, cfg)
+	cookie.MaxAge = -1
+	cookie.Expires = time.Unix(0, 0)
+	return cookie
 }
 
 func buildOAuthDashboardRedirect(baseURL string, token string) (string, error) {
