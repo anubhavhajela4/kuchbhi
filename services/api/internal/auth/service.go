@@ -75,7 +75,7 @@ func (s *Service) Register(ctx context.Context, username, email, password string
 	return nil
 }
 
-func (s *Service) Login(ctx context.Context, email, password string) (string, error) {
+func (s *Service) Login(ctx context.Context, email, password string, rememberMe bool) (string, error) {
 	user, err := s.queries.GetUserByEmail(ctx, email)
 	if err != nil {
 		return "", errors.New("invalid credentials")
@@ -89,10 +89,10 @@ func (s *Service) Login(ctx context.Context, email, password string) (string, er
 		return "", errors.New("please verify your email first")
 	}
 
-	return s.provider.GenerateToken(user.ID)
+	return s.provider.GenerateTokenWithDuration(user.ID, TokenDuration(rememberMe))
 }
 
-func (s *Service) VerifyOTP(ctx context.Context, email, code string) (string, error) {
+func (s *Service) VerifyOTP(ctx context.Context, email, code string, rememberMe bool) (string, error) {
 	user, err := s.queries.GetUserByEmail(ctx, email)
 	if err != nil {
 		return "", errors.New("user not found")
@@ -111,7 +111,7 @@ func (s *Service) VerifyOTP(ctx context.Context, email, code string) (string, er
 		return "", err
 	}
 
-	return s.provider.GenerateToken(user.ID)
+	return s.provider.GenerateTokenWithDuration(user.ID, TokenDuration(rememberMe))
 }
 
 // ForgotPassword sends a password-reset OTP to the given email.

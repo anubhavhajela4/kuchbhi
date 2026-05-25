@@ -7,9 +7,12 @@ import { useCallback, useEffect, useState } from "react";
 import { KineticLoader } from "@/components/kinetic-loader";
 import {
   ArrowRight,
+  BookOpenCheck,
+  Brain,
   CheckCircle2,
   Clock3,
   CreditCard,
+  ExternalLink,
   Plus,
   RefreshCw,
   Settings2,
@@ -26,6 +29,7 @@ import {
 import { useDashboardData } from "@/features/dashboard/use-dashboard-data";
 import { FlexCardOverlay } from "@/features/flex-card/flex-card";
 import { apiGet } from "@/lib/api";
+import { difficultyBackgroundColor, difficultyColor } from "@/lib/difficulty";
 import type {
   ActivityPoint,
   ConnectedProfile,
@@ -34,12 +38,25 @@ import type {
   FlexCardResponse,
   Platform,
   PlatformSolved,
+  ProfileAnalysisResponse,
   RatingPoint,
+  StudyPlanItem,
   TopicRadarPoint,
 } from "@/types/api";
 
 const ratingPlatforms = ["leetcode", "codeforces", "codechef"] satisfies Platform[];
 const profilePlatforms = ["codeforces", "leetcode", "codechef"] satisfies Platform[];
+
+type DashboardCoachSignal = {
+  label: string;
+  tone: string;
+  value: string;
+};
+
+type DashboardCoachInsight = DashboardResponse["coachInsight"] & {
+  signals: DashboardCoachSignal[];
+  sourceLabel: string;
+};
 
 export function DashboardView() {
   const router = useRouter();
@@ -58,7 +75,10 @@ export function DashboardView() {
   const [flexCardLoading, setFlexCardLoading] = useState(false);
   const [flexCardError, setFlexCardError] = useState<string | null>(null);
   const {
+    analysis,
     dashboard,
+    enhancementLoading,
+    featuredQuestion,
     loading,
     profiles,
     removeProfile,
@@ -74,6 +94,7 @@ export function DashboardView() {
   const selectedRatingHistory =
     dashboard.ratingHistoryByPlatform[ratingPlatform] ?? [];
   const openFlexFromRoute = searchParams.get("flex") === "card";
+  const coachInsight = buildDashboardCoachInsight(dashboard, analysis);
 
   useEffect(() => {
     if (selectedRatingHistory.length > 0) {
@@ -185,32 +206,48 @@ export function DashboardView() {
 
   return (
   <div className="space-y-6">
-    <section className="grid gap-6 xl:grid-cols-[1fr_380px]">
+    <section className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
       <div className="glass-panel overflow-hidden rounded-xl shadow-glow">
-        <div className="space-y-8 p-6 lg:p-8">
-          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
-            <div>
-              <p className="font-mono text-[11px] uppercase text-tertiary">
-                your cp snapshot
-              </p>
-              <h1 className="mt-4 max-w-2xl text-4xl font-bold leading-[1.05] sm:text-5xl">
-                {dashboard.coachInsight.greeting}
-              </h1>
-              <p className="mt-5 max-w-2xl text-base leading-8 text-muted-foreground">
-                {dashboard.coachInsight.summary}
-              </p>
+        <div className="space-y-7 p-6 lg:p-8">
+          <div className="grid gap-5 lg:grid-cols-[minmax(0,0.95fr)_minmax(320px,0.78fr)] lg:items-stretch">
+            <div className="flex min-h-[260px] flex-col justify-between rounded-xl border border-white/10 bg-[linear-gradient(135deg,rgba(47,217,244,0.10),rgba(5,5,5,0.18)_45%,rgba(221,183,255,0.08))] p-5">
+              <div>
+                <p className="font-mono text-[11px] uppercase tracking-[0.22em] text-tertiary">
+                  your cp snapshot
+                </p>
+                <h1 className="mt-4 max-w-2xl text-4xl font-bold leading-[1.05] sm:text-5xl break-words whitespace-normal">
+                  {coachInsight.greeting}
+                </h1>
+                <p className="mt-5 max-w-2xl text-base leading-8 text-muted-foreground">
+                  {coachInsight.summary}
+                </p>
+              </div>
+              <div className="mt-6 flex flex-wrap gap-2">
+                <Link
+                  className="inline-flex h-10 items-center gap-2 rounded-md bg-primary px-4 text-sm font-bold text-primary-foreground shadow-glow transition hover:-translate-y-0.5"
+                  href="/analysis"
+                >
+                  Open analysis
+                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                </Link>
+                <button
+                  className="inline-flex h-10 items-center gap-2 rounded-md border border-white/10 bg-white/[0.04] px-4 text-sm font-semibold text-primary transition hover:border-primary/40 hover:bg-primary/10"
+                  onClick={() => {
+                    void openFlexCard();
+                  }}
+                  type="button"
+                >
+                  <CreditCard className="h-4 w-4" aria-hidden="true" />
+                  Flex card
+                </button>
+              </div>
             </div>
 
-            <div className="rounded-xl border border-tertiary/20 bg-[linear-gradient(180deg,rgba(47,217,244,0.08),rgba(47,217,244,0.025))] p-5">
-              <p className="font-mono text-[11px] uppercase text-tertiary">
-                coach insight
-              </p>
-              <h2 className="mt-4 text-2xl font-semibold leading-tight">
-                Focus today: {dashboard.coachInsight.focusTopic}
-              </h2>
-              <p className="mt-3 text-sm leading-6 text-muted-foreground">
-                {dashboard.coachInsight.action}
-              </p>
+            <div className="grid gap-4">
+              <AnalysisCoachCard
+                insight={coachInsight}
+                loading={enhancementLoading && !analysis}
+              />
             </div>
           </div>
 
@@ -277,6 +314,13 @@ export function DashboardView() {
         />
       </aside>
     </section>
+
+    <MeaningfulStreakSection
+      activeDays30={analysis?.consistency.activeDays30 ?? 0}
+      currentStreakDays={analysis?.consistency.currentStreakDays ?? 0}
+      loading={enhancementLoading && !featuredQuestion}
+      question={featuredQuestion}
+    />
 
     <section className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
       <ChartPanel
@@ -381,25 +425,6 @@ export function DashboardView() {
       </div>
     </section>
 
-    <details className="glass-panel rounded-xl p-4">
-      <summary className="cursor-pointer font-mono text-[11px] uppercase text-muted-foreground">
-        Developer API contract
-      </summary>
-      <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
-        <Endpoint label="Profiles" value="GET /profiles" />
-        <Endpoint label="Create LC" value="POST /profiles/leetcode" />
-        <Endpoint label="Sync LC" value="POST /profiles/leetcode/sync" />
-        <Endpoint label="Sync status" value="GET /sync-jobs/{jobID}" />
-        <Endpoint label="Flex card" value="GET /flex-card" />
-        <Endpoint label="Create CF" value="POST /profiles/codeforces" />
-        <Endpoint label="Sync CF" value="POST /profiles/codeforces/sync" />
-        <Endpoint label="Create CC" value="POST /profiles/codechef" />
-        <Endpoint label="Sync CC" value="POST /profiles/codechef/sync" />
-        <Endpoint label="Delete LC" value="DELETE /profiles/leetcode" />
-        <Endpoint label="Delete CF" value="DELETE /profiles/codeforces" />
-        <Endpoint label="Delete CC" value="DELETE /profiles/codechef" />
-      </dl>
-    </details>
     <ProfileSettingsSidebar
       currentHandle={profileHandle}
       currentPlatform={profilePlatform}
@@ -508,6 +533,212 @@ function OnboardingProfiles({
         </form>
       </div>
     </section>
+  );
+}
+
+function AnalysisCoachCard({
+  insight,
+  loading,
+}: {
+  insight: DashboardCoachInsight;
+  loading: boolean;
+}) {
+  return (
+    <div className="relative min-h-[124px] overflow-hidden rounded-xl border border-tertiary/20 bg-[linear-gradient(135deg,rgba(47,217,244,0.11),rgba(5,5,5,0.34))] p-5">
+      <div className="absolute right-4 top-4 text-tertiary/20">
+        <Brain className="h-16 w-16" aria-hidden="true" />
+      </div>
+      <div className="relative">
+        <div className="flex items-center justify-between gap-3">
+          <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-tertiary">
+            coach insight
+          </p>
+          <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-1 font-mono text-[9px] uppercase text-muted-foreground">
+            {loading ? "loading" : insight.sourceLabel}
+          </span>
+        </div>
+        <h2 className="mt-3 text-2xl font-semibold leading-tight">
+          {insight.focusTopic}
+        </h2>
+        <p className="mt-3 line-clamp-3 text-sm leading-6 text-muted-foreground">
+          {insight.action}
+        </p>
+        {insight.signals.length ? (
+          <div className="mt-4 grid grid-cols-2 gap-2">
+            {insight.signals.map((signal) => (
+              <div
+                className="rounded-lg border border-white/10 bg-black/24 px-3 py-2"
+                key={signal.label}
+              >
+                <p className="font-mono text-[9px] uppercase tracking-[0.16em] text-muted-foreground">
+                  {signal.label}
+                </p>
+                <p
+                  className="mt-1 truncate text-sm font-bold"
+                  style={{ color: signal.tone }}
+                >
+                  {signal.value}
+                </p>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function MeaningfulStreakSection({
+  activeDays30,
+  currentStreakDays,
+  loading,
+  question,
+}: {
+  activeDays30: number;
+  currentStreakDays: number;
+  loading: boolean;
+  question: StudyPlanItem | null;
+}) {
+  const streakTarget = 7;
+  const streakProgress = Math.min(100, Math.round((currentStreakDays / streakTarget) * 100));
+  const activeProgress = Math.min(100, Math.round((activeDays30 / 30) * 100));
+  const platformColor = question ? platformColors[question.platform] ?? "#c8d3ff" : "#adc6ff";
+
+  return (
+    <section className="glass-panel overflow-hidden rounded-xl border border-primary/15 shadow-glow">
+      <div className="grid gap-5 p-5 lg:grid-cols-[minmax(280px,0.8fr)_minmax(0,1.2fr)] lg:p-6">
+        <div className="rounded-xl border border-white/10 bg-[linear-gradient(135deg,rgba(255,207,90,0.12),rgba(47,217,244,0.08),rgba(5,5,5,0.18))] p-5">
+          <div className="flex items-center gap-2">
+            <Clock3 className="h-4 w-4 text-primary" aria-hidden="true" />
+            <p className="font-mono text-[11px] uppercase tracking-[0.2em] text-primary">
+              build a meaningful streak
+            </p>
+          </div>
+          <div className="mt-5 flex items-end justify-between gap-4">
+            <div>
+              <p className="text-5xl font-black leading-none text-foreground">
+                {currentStreakDays}
+              </p>
+              <p className="mt-2 text-sm font-semibold text-muted-foreground">
+                day current streak
+              </p>
+            </div>
+            <div className="text-right">
+              <p className="text-2xl font-bold text-primary">{activeDays30}/30</p>
+              <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+                active days
+              </p>
+            </div>
+          </div>
+          <div className="mt-5">
+            <div className="flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+              <span>7 day streak</span>
+              <span>{streakProgress}%</span>
+            </div>
+            <div className="mt-2 h-2 overflow-hidden rounded-full bg-white/10">
+              <div
+                className="h-full rounded-full bg-primary"
+                style={{ width: `${Math.max(6, streakProgress)}%` }}
+              />
+            </div>
+            <div className="mt-3 h-1 overflow-hidden rounded-full bg-white/10">
+              <div
+                className="h-full rounded-full bg-tertiary"
+                style={{ width: `${Math.max(6, activeProgress)}%` }}
+              />
+            </div>
+          </div>
+        </div>
+
+        <FeaturedQuestionCard
+          loading={loading}
+          platformColor={platformColor}
+          question={question}
+        />
+      </div>
+    </section>
+  );
+}
+
+function FeaturedQuestionCard({
+  loading,
+  platformColor,
+  question,
+}: {
+  loading: boolean;
+  platformColor: string;
+  question: StudyPlanItem | null;
+}) {
+  if (!question) {
+    return (
+      <div className="min-h-[190px] rounded-xl border border-white/10 bg-black/25 p-5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <BookOpenCheck className="h-4 w-4 text-primary" aria-hidden="true" />
+            <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-primary">
+              today&apos;s streak question
+            </p>
+          </div>
+          {loading ? (
+            <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-1 font-mono text-[9px] uppercase text-muted-foreground">
+              loading
+            </span>
+          ) : null}
+        </div>
+        <h3 className="mt-3 text-xl font-semibold">Generate today&apos;s plan</h3>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">
+          Your core medium problem will appear here after study-plan data is available.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <a
+      className="group grid min-h-[190px] rounded-xl border border-primary/20 bg-[linear-gradient(135deg,rgba(173,198,255,0.12),rgba(255,207,90,0.08),rgba(5,5,5,0.32))] p-5 transition hover:-translate-y-0.5 hover:border-primary/45 hover:shadow-glow"
+      href={question.url}
+      rel="noreferrer"
+      target="_blank"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="font-mono text-[11px] uppercase tracking-[0.18em]" style={{ color: platformColor }}>
+            today&apos;s streak question
+          </p>
+          <p className="mt-3 text-sm font-black uppercase tracking-[0.14em] text-white">
+            Today&apos;s question
+          </p>
+          <h3 className="mt-3 line-clamp-2 text-2xl font-semibold transition group-hover:text-primary">
+            {question.title}
+          </h3>
+        </div>
+        <ExternalLink className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+      </div>
+      <p className="mt-3 line-clamp-2 text-sm leading-6 text-muted-foreground">
+        Keep the streak meaningful with one focused medium problem from your current plan.
+      </p>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <span
+          className="rounded-full px-2 py-1 font-mono text-[10px] uppercase"
+          style={{ backgroundColor: `${platformColor}1f`, color: platformColor }}
+        >
+          {platformLabels[question.platform] ?? question.platform}
+        </span>
+        <span className="rounded-full border border-white/10 bg-white/[0.04] px-2 py-1 font-mono text-[10px] uppercase text-muted-foreground">
+          {question.topic}
+        </span>
+        <span
+          className="rounded-full border border-white/10 px-2 py-1 font-mono text-[10px] uppercase"
+          style={{
+            backgroundColor: difficultyBackgroundColor(questionDifficultyLabel(question)),
+            borderColor: `${difficultyColor(questionDifficultyLabel(question), "#ffffff")}22`,
+            color: difficultyColor(questionDifficultyLabel(question), "rgb(156 163 175)"),
+          }}
+        >
+          {questionDifficultyLabel(question)}
+        </span>
+      </div>
+    </a>
   );
 }
 
@@ -667,7 +898,14 @@ function RecentSubmissionList({ activities }: { activities: DashboardResponse["r
               target="_blank"
             >
               <div className="flex items-center justify-between gap-3">
-                <span className="rounded-full border border-white/10 px-2 py-1 font-mono text-[10px] uppercase text-muted-foreground">
+                <span
+                  className="rounded-full border border-white/10 px-2 py-1 font-mono text-[10px] uppercase"
+                  style={{
+                    backgroundColor: difficultyBackgroundColor(activity.difficulty),
+                    borderColor: `${difficultyColor(activity.difficulty, "#ffffff")}22`,
+                    color: difficultyColor(activity.difficulty, "rgb(156 163 175)"),
+                  }}
+                >
                   {platformLabels[activity.platform]} · {activity.difficulty}
                 </span>
                 <span className={`font-mono text-[10px] uppercase ${verdictTone(activity.verdict)}`}>
@@ -1379,14 +1617,13 @@ function PlatformProgress({
 }: {
   entry: PlatformSolved;
 }) {
-  const color = platformColors[entry.platform];
   const knownSolved = entry.easySolved + entry.mediumSolved + entry.hardSolved;
   const unknownSolved = Math.max(entry.solved - knownSolved, 0);
   const distributionTotal = Math.max(entry.solved, knownSolved, 1);
   const segments = [
-    { label: "Easy", value: entry.easySolved, color: "#2fd9f4" },
-    { label: "Medium", value: entry.mediumSolved, color },
-    { label: "Hard", value: entry.hardSolved, color: "#ff6b6b" },
+    { label: "Easy", value: entry.easySolved, color: difficultyColor("Easy") },
+    { label: "Medium", value: entry.mediumSolved, color: difficultyColor("Medium") },
+    { label: "Hard", value: entry.hardSolved, color: difficultyColor("Hard") },
     { label: "Unrated", value: unknownSolved, color: "rgba(255,255,255,0.18)" },
   ].filter((segment) => segment.value > 0);
 
@@ -1411,9 +1648,9 @@ function PlatformProgress({
         ))}
       </div>
       <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 font-mono text-[10px] uppercase text-muted-foreground">
-        <span>Easy {entry.easySolved}</span>
-        <span>Medium {entry.mediumSolved}</span>
-        <span>Hard {entry.hardSolved}</span>
+        <span style={{ color: difficultyColor("Easy") }}>Easy {entry.easySolved}</span>
+        <span style={{ color: difficultyColor("Medium") }}>Medium {entry.mediumSolved}</span>
+        <span style={{ color: difficultyColor("Hard") }}>Hard {entry.hardSolved}</span>
         {unknownSolved > 0 ? <span>Unrated {unknownSolved}</span> : null}
       </div>
     </div>
@@ -1460,15 +1697,6 @@ function StatusBadge({ status }: { status: ConnectedProfile["status"] }) {
   );
 }
 
-function Endpoint({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-md border border-white/10 bg-black/30 p-3">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="mt-1 font-mono text-primary">{value}</dd>
-    </div>
-  );
-}
-
 function currentRatingForPlatform(platform: Platform, dashboard: DashboardResponse) {
   const platformSolved = dashboard.platformSolved.find((entry) => entry.platform === platform);
   if (platformSolved?.currentRating != null) {
@@ -1481,6 +1709,141 @@ function currentRatingForPlatform(platform: Platform, dashboard: DashboardRespon
   }
 
   return history[history.length - 1].rating;
+}
+
+function buildDashboardCoachInsight(
+  dashboard: DashboardResponse,
+  analysis: ProfileAnalysisResponse | null,
+): DashboardCoachInsight {
+  const fallback = {
+    ...dashboard.coachInsight,
+    signals: [],
+    sourceLabel: "dashboard",
+  };
+
+  if (!analysis) {
+    return fallback;
+  }
+
+  const displayName =
+    dashboard.user.username?.trim() ||
+    dashboard.user.email?.split("@")[0] ||
+    "coder";
+  const aiInsight = pickBalancedAIInsight(analysis);
+  const behavior = analysis.profileNarrative.behaviorPatterns[0];
+  const strength = analysis.profileNarrative.strengths[0];
+  const weakness = analysis.profileNarrative.weaknesses[0];
+  const recommendation = analysis.recommendations[0];
+  const gap = analysis.topicAnalysis.gaps[0] ?? analysis.topicAnalysis.weak[0];
+  const strong = analysis.topicAnalysis.strong[0];
+  const focusTopic =
+    aiInsight?.title ||
+    behavior?.title ||
+    recommendation?.title ||
+    "AI profile readout";
+  const summary =
+    aiInsight?.insight ||
+    behavior?.detail ||
+    analysis.focus;
+  const action =
+    recommendation?.actions[0] ||
+    recommendation?.reason ||
+    strength?.detail ||
+    weakness?.detail ||
+    analysis.benchmark.explanation ||
+    gap?.reason ||
+    fallback.action;
+
+  return {
+    greeting: `Welcome, ${displayName}`,
+    focusTopic,
+    summary,
+    action,
+    signals: buildCoachSignals(analysis, strong),
+    sourceLabel:
+      analysis.aiInsights.length > 0 || analysis.profileNarrative.source === "ai"
+        ? "ai coach"
+        : "analysis",
+  };
+}
+
+function pickBalancedAIInsight(analysis: ProfileAnalysisResponse) {
+  const balancedKeywords = [
+    "accuracy",
+    "behavior",
+    "consistency",
+    "growth",
+    "momentum",
+    "quality",
+    "rhythm",
+    "speed",
+    "velocity",
+  ];
+
+  return (
+    analysis.aiInsights.find((insight) => {
+      const text = `${insight.title} ${insight.insight}`.toLowerCase();
+      return balancedKeywords.some((keyword) => text.includes(keyword));
+    }) ?? analysis.aiInsights[0]
+  );
+}
+
+function buildCoachSignals(
+  analysis: ProfileAnalysisResponse,
+  strongTopic?: ProfileAnalysisResponse["topicAnalysis"]["strong"][number],
+): DashboardCoachSignal[] {
+  const signals: DashboardCoachSignal[] = [
+    {
+      label: "consistency",
+      tone: "#64f4ac",
+      value: `${analysis.consistency.score}/100`,
+    },
+    {
+      label: "accuracy",
+      tone: "#2fd9f4",
+      value: `${Math.round(analysis.overview.acceptanceRate30)}%`,
+    },
+    {
+      label: "speed",
+      tone: "#ffcf5a",
+      value:
+        analysis.velocity.label ||
+        `${analysis.overview.solveVelocity30.toFixed(1)} solved/day`,
+    },
+    {
+      label: "growth",
+      tone: "#ddb7ff",
+      value:
+        analysis.growth.label ||
+        `${formatSignedNumber(analysis.growth.ratingChange90)} in 90d`,
+    },
+  ];
+
+  if (strongTopic?.topic) {
+    signals[3] = {
+      label: "strongest topic",
+      tone: "#ddb7ff",
+      value: strongTopic.topic,
+    };
+  }
+
+  return signals;
+}
+
+function formatSignedNumber(value: number) {
+  if (value > 0) {
+    return `+${value}`;
+  }
+
+  return String(value);
+}
+
+function questionDifficultyLabel(question: StudyPlanItem) {
+  const parts = [question.stage, question.difficulty];
+  if (question.rating != null && question.rating > 0) {
+    parts.push(String(question.rating));
+  }
+  return parts.filter(Boolean).join(" / ");
 }
 
 function maxRatingForPlatform(platform: Platform, dashboard: DashboardResponse) {

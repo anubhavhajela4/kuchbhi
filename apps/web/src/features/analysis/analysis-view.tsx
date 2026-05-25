@@ -23,6 +23,7 @@ import { FlexCardOverlay } from "@/features/flex-card/flex-card";
 import { CodeforcesFocusSection, LeetCodeFocusSection } from "@/features/analysis/mode-focus-section";
 import { platformColors, platformLabels } from "@/features/dashboard/constants";
 import { apiGet } from "@/lib/api";
+import { difficultyBackgroundColor, difficultyColor } from "@/lib/difficulty";
 import type {
   AIInsight,
   AnalysisRecommendation,
@@ -517,10 +518,10 @@ function DifficultyMixPanel({
   total: number;
 }) {
   const items = [
-    { label: "Easy", value: analysis.easySolved, color: "#2fd9f4" },
-    { label: "Medium", value: analysis.mediumSolved, color: "#adc6ff" },
-    { label: "Hard", value: analysis.hardSolved, color: "#ff6b6b" },
-    { label: "Unknown", value: analysis.unknownSolved, color: "#6b7280" },
+    { label: "Easy", value: analysis.easySolved, color: difficultyColor("Easy") },
+    { label: "Medium", value: analysis.mediumSolved, color: difficultyColor("Medium") },
+    { label: "Hard", value: analysis.hardSolved, color: difficultyColor("Hard") },
+    { label: "Unknown", value: analysis.unknownSolved, color: difficultyColor("Unknown") },
   ].filter((item) => item.value > 0 || item.label !== "Unknown");
   const stretchShare = Math.round(((analysis.mediumSolved + analysis.hardSolved) / Math.max(1, total)) * 100);
 
@@ -915,7 +916,13 @@ function TopicEvidencePanel({
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm font-medium">{problem.title}</p>
-                <span className="font-mono text-[10px] uppercase text-muted-foreground">
+                <span
+                  className="rounded-full px-2 py-1 font-mono text-[10px] uppercase"
+                  style={{
+                    backgroundColor: difficultyBackgroundColor(problem.difficulty),
+                    color: difficultyColor(problem.difficulty, "rgb(156 163 175)"),
+                  }}
+                >
                   {platformLabels[problem.platform]} · {problem.difficulty}
                 </span>
               </div>
@@ -992,8 +999,18 @@ function QuestionQualityPanel({ quality }: { quality?: QuestionQualityAnalysis |
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <p className="text-sm font-semibold">{item.title}</p>
-                  <p className="mt-1 font-mono text-[10px] uppercase text-muted-foreground">
-                    {platformLabels[item.platform]} · {questionMetaLabel(item)} · {formatShortDate(item.submittedAt)}
+                  <p className="mt-1 flex flex-wrap items-center gap-2 font-mono text-[10px] uppercase text-muted-foreground">
+                    <span>{platformLabels[item.platform]}</span>
+                    <span
+                      className="rounded-full px-2 py-1"
+                      style={{
+                        backgroundColor: difficultyBackgroundColor(questionMetaLabel(item)),
+                        color: difficultyColor(questionMetaLabel(item), "rgb(156 163 175)"),
+                      }}
+                    >
+                      {questionMetaLabel(item)}
+                    </span>
+                    <span>{formatShortDate(item.submittedAt)}</span>
                   </p>
                 </div>
                 <span className={`rounded-full px-2 py-1 font-mono text-[10px] uppercase ${qualityPillClass(item.quality)}`}>
