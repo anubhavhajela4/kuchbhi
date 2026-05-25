@@ -127,6 +127,8 @@ func (provider *OpenRouterCoachProvider) generateCoachWithModel(ctx context.Cont
 					"Return compact, specific coaching, not generic motivation.",
 					"Do not invent contests, problems, rankings, or personal facts.",
 					"Let the evidence decide the user's strengths, weaknesses, behavior, title, and recommendations.",
+					"Balance topic coverage with consistency, accuracy, speed, rating growth, question quality, and behavior patterns.",
+					"Do not make every insight about the weakest topic when broader practice signals are stronger evidence.",
 					"Return valid JSON only, with no markdown fences.",
 					"Every JSON object key must be double-quoted.",
 					"Every JSON string value must be single-line; escape any newline as \\n.",
@@ -228,6 +230,8 @@ Rules:
 - In leetcode mode, write as a DSA/interview-pattern coach and prioritize modeFocus weights.
 - In codeforces mode, write as a competitive-programming contest coach and prioritize modeFocus weights.
 - In aggregate mode, combine platform signals according to included evidence and confidence.
+- Across the two insights and three recommendations, cover a balanced mix of topics, consistency, accuracy, speed or velocity, rating growth, question quality, and behavior patterns when those metrics are present.
+- Do not choose a weakness only because it has the lowest solved count; prefer benchmark coverage, recent submissions, accepted rate, active days, growth, and quality evidence.
 
 JSON object:
 %s

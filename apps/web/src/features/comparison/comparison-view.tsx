@@ -1,9 +1,10 @@
 "use client";
 
-import { Activity, Crown, Sparkles, Swords } from "lucide-react";
+import { Activity, Crown, Sparkles } from "lucide-react";
 import { ComparisonResponse, MetricComparison } from "@/types/comparison";
 import { ComparisonRadarChart } from "./radar-chart";
 import { cn } from "@/lib/utils";
+import { difficultyBackgroundColor, difficultyColor } from "@/lib/difficulty";
 
 interface ComparisonViewProps {
   data: ComparisonResponse;
@@ -368,20 +369,29 @@ export function ComparisonView({ data }: ComparisonViewProps) {
           )}
 
           <div className="grid grid-cols-3 gap-2 border-t border-white/10 pt-3 text-[10px] uppercase">
-            <div className="rounded-lg border border-white/10 bg-[#10172a] p-2">
-              <p className="text-muted-foreground">Easy</p>
+            <div
+              className="rounded-lg border border-white/10 p-2"
+              style={{ backgroundColor: difficultyBackgroundColor("Easy"), borderColor: `${difficultyColor("Easy")}33` }}
+            >
+              <p style={{ color: difficultyColor("Easy") }}>Easy</p>
               <p className="mt-1 text-white">
                 {easyMetric?.userAFormatted ?? "-"} / {easyMetric?.userBFormatted ?? "-"}
               </p>
             </div>
-            <div className="rounded-lg border border-white/10 bg-[#10172a] p-2">
-              <p className="text-muted-foreground">Medium</p>
+            <div
+              className="rounded-lg border border-white/10 p-2"
+              style={{ backgroundColor: difficultyBackgroundColor("Medium"), borderColor: `${difficultyColor("Medium")}33` }}
+            >
+              <p style={{ color: difficultyColor("Medium") }}>Medium</p>
               <p className="mt-1 text-white">
                 {mediumMetric?.userAFormatted ?? "-"} / {mediumMetric?.userBFormatted ?? "-"}
               </p>
             </div>
-            <div className="rounded-lg border border-white/10 bg-[#10172a] p-2">
-              <p className="text-muted-foreground">Hard</p>
+            <div
+              className="rounded-lg border border-white/10 p-2"
+              style={{ backgroundColor: difficultyBackgroundColor("Hard"), borderColor: `${difficultyColor("Hard")}33` }}
+            >
+              <p style={{ color: difficultyColor("Hard") }}>Hard</p>
               <p className="mt-1 text-white">
                 {hardMetric?.userAFormatted ?? "-"} / {hardMetric?.userBFormatted ?? "-"}
               </p>

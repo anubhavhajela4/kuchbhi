@@ -1,3 +1,5 @@
+import { getAuthToken } from "@/lib/auth-session";
+
 export const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL?.replace(
   /\/$/,
   "",
@@ -55,7 +57,7 @@ async function apiRequest<TResponse, TBody>(
     headers.set("Content-Type", "application/json");
   }
 
-  const token = options.accessToken || (typeof window !== "undefined" ? localStorage.getItem("auth_token") : null);
+  const token = options.accessToken || getAuthToken();
   if (token) {
     headers.set("Authorization", `Bearer ${token}`);
   }
