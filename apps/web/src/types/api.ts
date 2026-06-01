@@ -226,6 +226,143 @@ export type CoachInsight = {
   action: string;
 };
 
+export type DebugDuelVisibleTest = {
+  name: string;
+  input: string;
+  expected: string;
+};
+
+export type DebugDuelHiddenBug = {
+  category: string;
+  fixToken?: string;
+  explanation?: string;
+};
+
+export type DebugDuelChallenge = {
+  id: string;
+  slug: string;
+  title: string;
+  statement: string;
+  buggyCode: string;
+  language: string;
+  difficulty: number;
+  tags: string[];
+  visibleTests: DebugDuelVisibleTest[];
+  hiddenBugs: DebugDuelHiddenBug[];
+  expectedFixes: string[];
+  timeLimitMs: number;
+  status: string;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type DebugDuelQueueEntry = {
+  id: string;
+  userId: string;
+  rating: number;
+  ratingBucket: number;
+  language: string;
+  status: string;
+  redisEntryKey: string;
+  wsSessionId: string;
+  enqueuedAt: string;
+  lastSeenAt: string;
+  expiresAt: string;
+  matchedMatchId?: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type DebugDuelSubmission = {
+  id: string;
+  matchId: string;
+  challengeId: string;
+  userId: string;
+  attemptNo: number;
+  language: string;
+  sourceCode: string;
+  sourceHash: string;
+  verdict: string;
+  visiblePassed: number;
+  visibleTotal: number;
+  hiddenPassed: number;
+  hiddenTotal: number;
+  bugsFixedCount: number;
+  compileMs: number;
+  runMs: number;
+  submittedAt: string;
+  createdAt: string;
+};
+
+export type DebugDuelPlayer = {
+  userId: string;
+  username: string;
+  rating: number;
+  solved: boolean;
+};
+
+export type DebugDuelMatch = {
+  id: string;
+  challenge: DebugDuelChallenge;
+  players: DebugDuelPlayer[];
+  status: string;
+  phase: string;
+  startedAt?: string | null;
+  countdownStartedAt?: string | null;
+  finishedAt?: string | null;
+  timerSeconds: number;
+  secondsRemaining: number;
+  winnerUserId?: string | null;
+  finishReason?: string | null;
+  submissions?: DebugDuelSubmission[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type DebugDuelMatchSnapshot = {
+  match: DebugDuelMatch;
+  challenge: DebugDuelChallenge;
+  players: DebugDuelPlayer[];
+  submissions: DebugDuelSubmission[];
+  secondsLeft: number;
+  phase: string;
+  visibleScore: number;
+  hiddenScore: number;
+};
+
+export type DebugDuelJoinResponse = {
+  queued: DebugDuelQueueEntry;
+  match?: DebugDuelMatchSnapshot | null;
+};
+
+export type DebugDuelSubmitResponse = {
+  submission: DebugDuelSubmission;
+  match: DebugDuelMatch;
+};
+
+export type DebugDuelLeaderboardEntry = {
+  userId: string;
+  username: string;
+  rating: number;
+  wins: number;
+  losses: number;
+  matches: number;
+  provisional: boolean;
+};
+
+export type DebugDuelStateResponse = {
+  event: {
+    type: string;
+    matchId?: string;
+    eventId: string;
+    ts: string;
+    data?: unknown;
+  } | null;
+  queue: DebugDuelQueueEntry | null;
+  match: DebugDuelMatchSnapshot | null;
+};
+
 export type DashboardResponse = {
   user: AuthUser;
   profiles: ConnectedProfile[];

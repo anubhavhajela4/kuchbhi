@@ -196,6 +196,47 @@ select {
   }
 }
 
+@keyframes debug-duel-rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes debug-duel-timer-glow {
+  0%,
+  100% {
+    text-shadow: 0 0 16px rgba(47, 217, 244, 0.25);
+  }
+
+  50% {
+    text-shadow: 0 0 26px rgba(221, 183, 255, 0.45);
+  }
+}
+
+.debug-duel-appear {
+  animation: debug-duel-rise 420ms ease-out both;
+}
+
+.debug-duel-timer {
+  animation: debug-duel-timer-glow 1.8s ease-in-out infinite;
+}
+
+.debug-duel-grid {
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    radial-gradient(circle at top left, rgba(47, 217, 244, 0.12), transparent 30%),
+    radial-gradient(circle at top right, rgba(221, 183, 255, 0.1), transparent 32%),
+    radial-gradient(circle at bottom center, rgba(100, 244, 172, 0.08), transparent 30%);
+  background-size: 34px 34px, 34px 34px, auto, auto, auto;
+}
+
 .compare-flow-primary,
 .compare-flow-secondary {
   stroke-dasharray: 4 10;

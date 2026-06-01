@@ -19,6 +19,7 @@ import (
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/dashboard"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/db"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/db/generated"
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/debugduel"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/planner"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/platforms/codechef"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/platforms/codeforces"
@@ -27,6 +28,7 @@ import (
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/queue"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/server"
 	profilesync "github.com/anubhavhajela4/kuchbhi/services/api/internal/sync"
+	"github.com/redis/go-redis/v9"
 )
 
 func main() {
@@ -57,6 +59,7 @@ func main() {
 
 	queries := generated.New(dbPool)
 	authProvider := auth.NewProvider(cfg.JWTSecret)
+	redisClient := redis.NewClient(&redis.Options{Addr: cfg.RedisAddr, Password: cfg.RedisPassword})
 
 	var emailSender *auth.EmailSender
 	if cfg.SMTPEmail != "" && cfg.SMTPPassword != "" {
@@ -93,6 +96,9 @@ func main() {
 
 	comparisonService := comparison.NewService(analysisService, compCoachProvider, leetcodeClient, codeforcesClient, codechefClient)
 	comparisonHandler := comparison.NewHandler(dbPool, comparisonService)
+	debugDuelRepository := debugduel.NewRepository(dbPool, redisClient)
+	debugDuelService := debugduel.NewService(debugDuelRepository, logger)
+	go debugDuelService.Run(ctx)
 
 	syncRepository := profilesync.NewRepository(dbPool)
 	syncService := profilesync.NewService(profileRepository, syncRepository, leetcodeClient, codeforcesClient, codechefClient)
@@ -108,7 +114,9 @@ func main() {
 			Config:          cfg,
 			AuthMiddleware:  authMiddleware,
 			AuthService:     authService,
+			AuthProvider:    authProvider,
 			Dashboard:       dashboardService,
+			DebugDuel:       debugDuelService,
 			OAuthService:    oauthService,
 			Planner:         plannerService,
 			ProfilesService: profileService,

@@ -16,6 +16,7 @@ import (
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/comparison"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/config"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/dashboard"
+	"github.com/anubhavhajela4/kuchbhi/services/api/internal/debugduel"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/planner"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/profiles"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/queue"
@@ -35,11 +36,13 @@ type Dependencies struct {
 	AuthMiddleware  *auth.Middleware
 	AuthService     *auth.Service
 	Dashboard       *dashboard.Service
+	DebugDuel       *debugduel.Service
 	OAuthService    *auth.OAuthService
 	Planner         *planner.Service
 	ProfilesService *profiles.Service
 	SyncQueue       *queue.Repository
 	Sync            *profilesync.Service
+	AuthProvider    *auth.Provider
 }
 
 func NewRouter(deps Dependencies) http.Handler {
@@ -108,7 +111,18 @@ func NewRouter(deps Dependencies) http.Handler {
 		r.Get("/study-plan/videos", handleStudyPlanVideos(deps))
 		r.Get("/study-plan/history", handleStudyPlanHistory(deps))
 		r.Patch("/study-plan/questions/{itemID}/completion", handleStudyPlanCompletion(deps))
+		r.Route("/debug-duel", func(r chi.Router) {
+			r.Get("/state", handleDebugDuelState(deps))
+			r.Get("/challenges", handleDebugDuelChallenges(deps))
+			r.Get("/leaderboard", handleDebugDuelLeaderboard(deps))
+			r.Post("/queue", handleDebugDuelJoinQueue(deps))
+			r.Delete("/queue", handleDebugDuelLeaveQueue(deps))
+			r.Get("/matches/{matchID}", handleDebugDuelMatch(deps))
+			r.Post("/matches/{matchID}/submit", handleDebugDuelSubmit(deps))
+		})
 	})
+
+	r.Get("/debug-duel/ws/{matchID}", handleDebugDuelWebSocket(deps))
 
 	r.Get("/admin", handleAdminPage())
 	r.Get("/admin/api/tables", handleAdminListTables(deps))

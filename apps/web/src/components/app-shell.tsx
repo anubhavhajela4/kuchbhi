@@ -12,6 +12,7 @@ import {
   LogOut,
   Menu,
   Sparkles,
+  Trophy,
   UserRoundCog,
   X,
 } from "lucide-react";
@@ -31,6 +32,7 @@ const navItems = [
   { label: "Codeforces analysis", href: "/analysis/cf", icon: BarChart3 },
   { label: "Study Plan", href: "/study-plan", icon: BookOpenCheck },
   { label: "Compare", href: "/compare", icon: GitCompareArrows },
+  { label: "Debug Duel", href: "/debug-duel", icon: Trophy },
 ];
 
 const profileActions = [
