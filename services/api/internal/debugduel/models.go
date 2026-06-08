@@ -33,69 +33,85 @@ type Challenge struct {
 }
 
 type QueueState struct {
-	QueueID            string    `json:"queueId"`
-	UserID             string    `json:"userId"`
-	Status             string    `json:"status"`
-	Rating             int       `json:"rating"`
-	RatingBucket       string    `json:"ratingBucket"`
-	Language           string    `json:"language"`
-	EnqueuedAt         time.Time `json:"enqueuedAt"`
-	ExpiresAt          time.Time `json:"expiresAt"`
-	EstimatedWaitSec   int       `json:"estimatedWaitSeconds"`
-	MatchedMatchID     string    `json:"matchedMatchId,omitempty"`
-	RequeueAllowed     bool      `json:"requeueAllowed"`
+	QueueID          string    `json:"queueId"`
+	UserID           string    `json:"userId"`
+	Status           string    `json:"status"`
+	Rating           int       `json:"rating"`
+	RatingBucket     string    `json:"ratingBucket"`
+	Language         string    `json:"language"`
+	EnqueuedAt       time.Time `json:"enqueuedAt"`
+	ExpiresAt        time.Time `json:"expiresAt"`
+	EstimatedWaitSec int       `json:"estimatedWaitSeconds"`
+	MatchedMatchID   string    `json:"matchedMatchId,omitempty"`
+	RequeueAllowed   bool      `json:"requeueAllowed"`
 }
 
 type PlayerSummary struct {
-	UserID   string `json:"userId"`
-	Username string `json:"username"`
-	Rating   int    `json:"rating"`
-	Solved   bool   `json:"solved"`
+	UserID     string     `json:"userId"`
+	Username   string     `json:"username"`
+	Rating     int        `json:"rating"`
+	Solved     bool       `json:"solved"`
+	SolvedAt   *time.Time `json:"solvedAt,omitempty"`
+	IsComputer bool       `json:"isComputer"`
 }
 
 type Submission struct {
-	ID               string    `json:"id"`
-	MatchID          string    `json:"matchId"`
-	UserID           string    `json:"userId"`
-	AttemptNo        int       `json:"attemptNo"`
-	Language         string    `json:"language"`
-	Verdict          string    `json:"verdict"`
-	SourceHash       string    `json:"sourceHash"`
-	VisiblePassed    int       `json:"visiblePassed"`
-	VisibleTotal     int       `json:"visibleTotal"`
-	HiddenPassed     int       `json:"hiddenPassed"`
-	HiddenTotal      int       `json:"hiddenTotal"`
-	BugsFixedCount   int       `json:"bugsFixedCount"`
-	CompileMs        int       `json:"compileMs"`
-	RunMs            int       `json:"runMs"`
-	SubmittedAt      time.Time `json:"submittedAt"`
+	ID             string    `json:"id"`
+	MatchID        string    `json:"matchId"`
+	ChallengeID    string    `json:"challengeId"`
+	UserID         string    `json:"userId"`
+	AttemptNo      int       `json:"attemptNo"`
+	Language       string    `json:"language"`
+	Verdict        string    `json:"verdict"`
+	SourceCode     string    `json:"-"`
+	SourceHash     string    `json:"sourceHash"`
+	VisiblePassed  int       `json:"visiblePassed"`
+	VisibleTotal   int       `json:"visibleTotal"`
+	HiddenPassed   int       `json:"hiddenPassed"`
+	HiddenTotal    int       `json:"hiddenTotal"`
+	BugsFixedCount int       `json:"bugsFixedCount"`
+	CompileMs      int       `json:"compileMs"`
+	RunMs          int       `json:"runMs"`
+	SubmittedAt    time.Time `json:"submittedAt"`
 }
 
 type MatchState struct {
-	ID                string           `json:"id"`
-	Challenge         Challenge        `json:"challenge"`
-	Players           []PlayerSummary  `json:"players"`
-	Status            string           `json:"status"`
-	Phase             string           `json:"phase"`
-	StartedAt         *time.Time       `json:"startedAt,omitempty"`
+	ID                 string          `json:"id"`
+	Challenge          Challenge       `json:"challenge"`
+	Players            []PlayerSummary `json:"players"`
+	Status             string          `json:"status"`
+	Phase              string          `json:"phase"`
+	StartedAt          *time.Time      `json:"startedAt,omitempty"`
 	CountdownStartedAt *time.Time      `json:"countdownStartedAt,omitempty"`
-	FinishedAt        *time.Time       `json:"finishedAt,omitempty"`
-	TimerSeconds      int              `json:"timerSeconds"`
-	SecondsRemaining  int              `json:"secondsRemaining"`
-	WinnerUserID      *string          `json:"winnerUserId,omitempty"`
-	FinishReason      *string          `json:"finishReason,omitempty"`
-	Submissions       []Submission     `json:"submissions,omitempty"`
-	CreatedAt         time.Time        `json:"createdAt"`
-	UpdatedAt         time.Time        `json:"updatedAt"`
+	FinishedAt         *time.Time      `json:"finishedAt,omitempty"`
+	TimerSeconds       int             `json:"timerSeconds"`
+	SecondsRemaining   int             `json:"secondsRemaining"`
+	WinnerUserID       *string         `json:"winnerUserId,omitempty"`
+	FinishReason       *string         `json:"finishReason,omitempty"`
+	Submissions        []Submission    `json:"submissions,omitempty"`
+	CreatedAt          time.Time       `json:"createdAt"`
+	UpdatedAt          time.Time       `json:"updatedAt"`
 }
 
 type JoinQueueRequest struct {
-	Language string `json:"language"`
+	Language     string `json:"language"`
+	OpponentMode string `json:"opponentMode"`
 }
 
 type JoinQueueResponse struct {
-	Queued QueueState  `json:"queued"`
-	Match  *MatchState `json:"match,omitempty"`
+	Queued *QueueState    `json:"queued,omitempty"`
+	Match  *MatchSnapshot `json:"match,omitempty"`
+}
+
+type MatchSnapshot struct {
+	Match        MatchState      `json:"match"`
+	Challenge    Challenge       `json:"challenge"`
+	Players      []PlayerSummary `json:"players"`
+	Submissions  []Submission    `json:"submissions"`
+	SecondsLeft  int             `json:"secondsLeft"`
+	Phase        string          `json:"phase"`
+	VisibleScore int             `json:"visibleScore"`
+	HiddenScore  int             `json:"hiddenScore"`
 }
 
 type SubmitRequest struct {
@@ -104,8 +120,8 @@ type SubmitRequest struct {
 }
 
 type SubmitResponse struct {
-	Submission Submission `json:"submission"`
-	Match      MatchState `json:"match"`
+	Submission Submission    `json:"submission"`
+	Match      MatchSnapshot `json:"match"`
 }
 
 type LeaderboardEntry struct {

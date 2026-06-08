@@ -41,6 +41,7 @@ type WebSocketEvent = {
 };
 
 type DebugDuelStage = "lobby" | "queue" | "arena" | "result";
+type OpponentMode = "auto" | "live" | "computer";
 
 const starterCode = `// Fix the boundary bug so both sample cases pass.
 int search(vector<int>& a, int target) {
@@ -62,6 +63,7 @@ export function DebugDuelView() {
   const [match, setMatch] = useState<DebugDuelMatchSnapshot | null>(null);
   const [editorValue, setEditorValue] = useState(starterCode);
   const [language, setLanguage] = useState("cpp");
+  const [opponentMode, setOpponentMode] = useState<OpponentMode>("auto");
   const [loading, setLoading] = useState(true);
   const [joining, setJoining] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -71,6 +73,7 @@ export function DebugDuelView() {
   const [visibleTestCount, setVisibleTestCount] = useState({ passed: 0, total: 0 });
   const [ratingDelta, setRatingDelta] = useState<number | null>(null);
   const socketRef = useRef<WebSocket | null>(null);
+  const currentUserID = useMemo(() => decodeTokenSubject(getAuthToken()), []);
 
   const selectedChallenge = useMemo(() => {
     return challenges.find((challenge) => challenge.id === activeChallengeID) ?? challenges[0] ?? null;
@@ -218,8 +221,11 @@ export function DebugDuelView() {
     try {
       setJoining(true);
       setError(null);
-      const result = await apiPost<DebugDuelJoinResponse, { language: string }>("/debug-duel/queue", { language });
-      setQueue(result.queued);
+      const result = await apiPost<DebugDuelJoinResponse, { language: string; opponentMode: OpponentMode }>(
+        "/debug-duel/queue",
+        { language, opponentMode },
+      );
+      setQueue(result.queued ?? null);
       setStage(result.match ? "arena" : "queue");
       if (result.match) {
         hydrateMatch(result.match);
@@ -255,13 +261,9 @@ export function DebugDuelView() {
         `/debug-duel/matches/${encodeURIComponent(match.match.id)}/submit`,
         { language, sourceCode: editorValue },
       );
-      setMatch({
-        ...match,
-        match: result.match,
-        submissions: [...(match.submissions ?? []), result.submission],
-      });
+      setMatch(result.match);
       setVisibleTestCount({ passed: result.submission.visiblePassed, total: result.submission.visibleTotal });
-      if (result.match.status === "finished") {
+      if (result.match.match.status === "finished") {
         setStage("result");
         setRatingDelta(18);
       }
@@ -276,7 +278,9 @@ export function DebugDuelView() {
   const activeMatch = match?.match ?? null;
   const challenge = match?.challenge ?? selectedChallenge;
   const opponent = activeMatch
-    ? activeMatch.players.find((player) => player.userId !== activeMatch.players[0]?.userId) ?? undefined
+    ? activeMatch.players.find((player) => currentUserID ? player.userId !== currentUserID : player.isComputer) ??
+      activeMatch.players.find((player) => player.userId !== activeMatch.players[0]?.userId) ??
+      undefined
     : undefined;
 
   return (
@@ -328,6 +332,8 @@ export function DebugDuelView() {
             onJoin={joinQueue}
             joining={joining}
             onLanguageChange={setLanguage}
+            opponentMode={opponentMode}
+            onOpponentModeChange={setOpponentMode}
             eventLog={eventLog}
           />
         ) : stage === "queue" ? (
@@ -358,6 +364,23 @@ export function DebugDuelView() {
   );
 }
 
+function decodeTokenSubject(token: string | null): string | null {
+  if (!token) {
+    return null;
+  }
+  const [, payload] = token.split(".");
+  if (!payload) {
+    return null;
+  }
+  try {
+    const normalized = payload.replace(/-/g, "+").replace(/_/g, "/");
+    const decoded = JSON.parse(atob(normalized)) as { sub?: string };
+    return decoded.sub ?? null;
+  } catch {
+    return null;
+  }
+}
+
 function LobbyPanel({
   challenge,
   challenges,
@@ -367,6 +390,8 @@ function LobbyPanel({
   onJoin,
   joining,
   onLanguageChange,
+  opponentMode,
+  onOpponentModeChange,
   eventLog,
 }: {
   challenge: DebugDuelChallenge | null;
@@ -377,8 +402,16 @@ function LobbyPanel({
   onJoin: () => void;
   joining: boolean;
   onLanguageChange: (value: string) => void;
+  opponentMode: OpponentMode;
+  onOpponentModeChange: (value: OpponentMode) => void;
   eventLog: string[];
 }) {
+  const modes: Array<{ value: OpponentMode; label: string; detail: string }> = [
+    { value: "auto", label: "Auto fallback", detail: "Try a live player, then start a bot duel." },
+    { value: "live", label: "Live only", detail: "Wait in queue for a nearby human player." },
+    { value: "computer", label: "Computer", detail: "Start instantly against CodePulse Bot." },
+  ];
+
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1.2fr)_minmax(340px,0.8fr)]">
       <div className="grid gap-6">
@@ -402,6 +435,24 @@ function LobbyPanel({
           <div className="mt-6 grid gap-4 md:grid-cols-2">
             <CardMetric label="Match format" value="1v1 ranked" detail="Short, repeatable sessions" />
             <CardMetric label="Session length" value={`${challenge ? Math.round(challenge.timeLimitMs / 1000) : 180}s`} detail="Timer-driven race" />
+          </div>
+
+          <div className="mt-5 grid gap-3 md:grid-cols-3">
+            {modes.map((mode) => (
+              <button
+                className={`rounded-2xl border p-4 text-left transition ${
+                  opponentMode === mode.value
+                    ? "border-primary/40 bg-primary/10 text-white shadow-[0_0_30px_rgba(47,217,244,0.08)]"
+                    : "border-white/10 bg-white/[0.03] text-muted-foreground hover:border-white/20 hover:text-white"
+                }`}
+                key={mode.value}
+                onClick={() => onOpponentModeChange(mode.value)}
+                type="button"
+              >
+                <p className="text-sm font-semibold">{mode.label}</p>
+                <p className="mt-2 text-xs leading-5">{mode.detail}</p>
+              </button>
+            ))}
           </div>
 
           <div className="mt-5 grid gap-4 md:grid-cols-[minmax(0,1fr)_240px]">
@@ -664,9 +715,9 @@ function ArenaPanel({
         <InfoCard title="Challenge briefing" icon={<Swords className="h-4 w-4" />}>
           <p>{challenge.statement}</p>
           <div className="mt-4 flex flex-wrap gap-2">
-            {challenge.hiddenBugs.map((bug) => (
-              <span key={bug.category} className="rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 text-[11px] uppercase tracking-[0.16em] text-muted-foreground">
-                {bug.category}
+            {challenge.tags.map((tag) => (
+              <span key={tag} className="rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 text-[11px] uppercase tracking-[0.16em] text-muted-foreground">
+                {tag}
               </span>
             ))}
           </div>
@@ -676,12 +727,8 @@ function ArenaPanel({
           <p>Short timer, unlimited submits, hidden tests only on the server. The faster fix wins the rating swing.</p>
         </InfoCard>
 
-        <InfoCard title="Bug checklist" icon={<Flag className="h-4 w-4" />}>
-          <div className="space-y-2">
-            {challenge.expectedFixes.map((fix) => (
-              <div key={fix} className="rounded-2xl border border-white/10 bg-black/30 px-3 py-2 text-sm text-muted-foreground">{fix}</div>
-            ))}
-          </div>
+        <InfoCard title="Scoring model" icon={<Flag className="h-4 w-4" />}>
+          <p>Visible samples give quick feedback. Hidden checks stay server-side, so accepted means the required bug pattern was fixed without leaking answer tokens.</p>
         </InfoCard>
       </aside>
     </div>
@@ -714,7 +761,7 @@ function ResultPanel({
 
       <div className="grid gap-4 md:grid-cols-3">
         <CardMetric label="Visible tests" value={`${match.submissions.at(-1)?.visiblePassed ?? 0}/${match.challenge.visibleTests.length}`} detail="Sample test performance" />
-        <CardMetric label="Hidden bugs" value={`${match.submissions.at(-1)?.bugsFixedCount ?? 0}/${match.challenge.expectedFixes.length}`} detail="Checklist completed" />
+        <CardMetric label="Hidden checks" value={`${match.submissions.at(-1)?.hiddenPassed ?? 0}/${match.submissions.at(-1)?.hiddenTotal ?? 0}`} detail="Server-side score" />
         <CardMetric label="Timer pressure" value={`${match.match.secondsRemaining}s`} detail="Time remaining at finish" />
       </div>
 

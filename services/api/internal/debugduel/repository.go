@@ -8,8 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"strconv"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -159,23 +159,58 @@ func (r *Repository) CountRatings(ctx context.Context, userID string) (int, erro
 	return count, nil
 }
 
-func (r *Repository) ListLeaderboard(ctx context.Context, seasonID string, limit int) ([]LeaderboardEntry, error) {
+func (r *Repository) EnsureComputerUser(ctx context.Context, userID string) error {
+	_, err := r.pool.Exec(ctx, `
+		INSERT INTO users (id, email, username, is_verified)
+		VALUES ($1, 'computer@codepulse.local', 'CodePulse Bot', true)
+		ON CONFLICT (id) DO UPDATE
+		SET username = EXCLUDED.username,
+			is_verified = true,
+			updated_at = now()
+	`, userID)
+	if err != nil {
+		return fmt.Errorf("ensure debug duel computer user: %w", err)
+	}
+	return nil
+}
+
+func (r *Repository) ListLeaderboard(ctx context.Context, seasonID string, limit int, excludedUserID string) ([]LeaderboardEntry, error) {
 	rows, err := r.pool.Query(ctx, `
+		WITH latest AS (
+			SELECT DISTINCT ON (r.user_id)
+				r.user_id,
+				r.rating_after,
+				r.provisional
+			FROM debug_ratings r
+			WHERE r.season_id = $1
+				AND r.user_id <> $3
+			ORDER BY r.user_id, r.created_at DESC
+		),
+		results AS (
+			SELECT
+				r.user_id,
+				sum(CASE WHEN r.result = 'win' THEN 1 ELSE 0 END)::int AS wins,
+				sum(CASE WHEN r.result = 'loss' THEN 1 ELSE 0 END)::int AS losses,
+				count(*)::int AS matches
+			FROM debug_ratings r
+			WHERE r.season_id = $1
+				AND r.user_id <> $3
+			GROUP BY r.user_id
+		)
 		SELECT
-			r.user_id::text,
-			COALESCE(u.username, r.user_id::text) AS username,
-			r.rating_after,
-			sum(CASE WHEN r.result = 'win' THEN 1 ELSE 0 END)::int AS wins,
-			sum(CASE WHEN r.result = 'loss' THEN 1 ELSE 0 END)::int AS losses,
-			count(*)::int AS matches,
-			bool_or(r.provisional) AS provisional
-		FROM debug_ratings r
-		LEFT JOIN users u ON u.id = r.user_id
-		WHERE r.season_id = $1
-		GROUP BY r.user_id, u.username, r.rating_after
-		ORDER BY r.rating_after DESC, matches DESC
+			latest.user_id::text,
+			COALESCE(u.username, latest.user_id::text) AS username,
+			latest.rating_after,
+			results.wins,
+			results.losses,
+			results.matches,
+			latest.provisional
+		FROM latest
+		INNER JOIN results ON results.user_id = latest.user_id
+		LEFT JOIN users u ON u.id = latest.user_id
+		ORDER BY latest.rating_after DESC, results.matches DESC
 		LIMIT $2
-	`, seasonID, limit)
+	`, seasonID, limit, excludedUserID)
 	if err != nil {
 		return nil, fmt.Errorf("list debug leaderboard: %w", err)
 	}
@@ -313,13 +348,13 @@ func (r *Repository) StoreQueueEntryInRedis(ctx context.Context, candidate Queue
 		return nil
 	}
 	data := map[string]any{
-		"queueId": candidate.QueueID,
-		"userId": candidate.UserID,
-		"rating": candidate.Rating,
+		"queueId":      candidate.QueueID,
+		"userId":       candidate.UserID,
+		"rating":       candidate.Rating,
 		"ratingBucket": candidate.RatingBucket,
-		"language": candidate.Language,
-		"expiresAt": candidate.ExpiresAt.UTC().Format(time.RFC3339Nano),
-		"createdAt": candidate.CreatedAt.UTC().Format(time.RFC3339Nano),
+		"language":     candidate.Language,
+		"expiresAt":    candidate.ExpiresAt.UTC().Format(time.RFC3339Nano),
+		"createdAt":    candidate.CreatedAt.UTC().Format(time.RFC3339Nano),
 	}
 	pipe := r.redis.TxPipeline()
 	pipe.HSet(ctx, r.queueEntryKey(candidate.QueueID), data)
@@ -382,6 +417,9 @@ func (r *Repository) FindRedisQueueCandidate(ctx context.Context, bucket string,
 			if candidate == nil {
 				continue
 			}
+			if candidate.UserID == excludeUserID {
+				continue
+			}
 			if len(allowedLanguages) > 0 && !containsString(allowedLanguages, strings.ToLower(candidate.Language)) {
 				continue
 			}
@@ -389,6 +427,32 @@ func (r *Repository) FindRedisQueueCandidate(ctx context.Context, bucket string,
 		}
 	}
 	return nil, nil
+}
+
+func (r *Repository) FindQueuedCandidate(ctx context.Context, bucket string, excludeUserID string, allowedLanguages []string) (*QueueCandidate, error) {
+	buckets := append([]string{bucket}, allowedNeighborBuckets(bucket)...)
+	if len(allowedLanguages) == 0 {
+		allowedLanguages = []string{"cpp"}
+	}
+	row := r.pool.QueryRow(ctx, `
+		SELECT id::text, user_id::text, rating, rating_bucket, language, expires_at, enqueued_at
+		FROM matchmaking_queue
+		WHERE status = 'queued'
+			AND user_id <> $1
+			AND expires_at > now()
+			AND rating_bucket = ANY($2)
+			AND lower(language) = ANY($3)
+		ORDER BY enqueued_at ASC
+		LIMIT 1
+	`, excludeUserID, buckets, allowedLanguages)
+	var candidate QueueCandidate
+	if err := row.Scan(&candidate.QueueID, &candidate.UserID, &candidate.Rating, &candidate.RatingBucket, &candidate.Language, &candidate.ExpiresAt, &candidate.CreatedAt); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("find queued debug candidate: %w", err)
+	}
+	return &candidate, nil
 }
 
 func (r *Repository) getRedisQueueEntry(ctx context.Context, queueID string) (*QueueCandidate, error) {
@@ -463,8 +527,8 @@ func (r *Repository) CreateMatch(ctx context.Context, playerOneUserID string, pl
 	}
 	state.Challenge = *challenge
 	state.Players = []PlayerSummary{
-		{UserID: playerOneUserID, Username: playerOneUsername, Rating: playerOneRating},
-		{UserID: playerTwoUserID, Username: playerTwoUsername, Rating: playerTwoRating},
+		{UserID: playerOneUserID, Username: playerOneUsername, Rating: playerOneRating, IsComputer: isComputerUserID(playerOneUserID)},
+		{UserID: playerTwoUserID, Username: playerTwoUsername, Rating: playerTwoRating, IsComputer: isComputerUserID(playerTwoUserID)},
 	}
 	return &state, nil
 }
@@ -502,10 +566,12 @@ func (r *Repository) GetMatchByID(ctx context.Context, matchID string) (*MatchSt
 			COALESCE(u1.username, u1.id::text),
 			m.player_one_rating_before,
 			COALESCE(m.player_one_solved_at IS NOT NULL, false),
+			m.player_one_solved_at,
 			u2.id::text,
 			COALESCE(u2.username, u2.id::text),
 			m.player_two_rating_before,
-			COALESCE(m.player_two_solved_at IS NOT NULL, false)
+			COALESCE(m.player_two_solved_at IS NOT NULL, false),
+			m.player_two_solved_at
 		FROM debug_matches m
 		INNER JOIN debug_challenges c ON c.id = m.challenge_id
 		LEFT JOIN users u1 ON u1.id = m.player_one_user_id
@@ -518,6 +584,9 @@ func (r *Repository) GetMatchByID(ctx context.Context, matchID string) (*MatchSt
 			return nil, nil
 		}
 		return nil, fmt.Errorf("get debug match: %w", err)
+	}
+	if err := r.loadSubmissions(ctx, state); err != nil {
+		return nil, err
 	}
 	return state, nil
 }
@@ -555,10 +624,12 @@ func (r *Repository) GetMatchByUser(ctx context.Context, userID string) (*MatchS
 			COALESCE(u1.username, u1.id::text),
 			m.player_one_rating_before,
 			COALESCE(m.player_one_solved_at IS NOT NULL, false),
+			m.player_one_solved_at,
 			u2.id::text,
 			COALESCE(u2.username, u2.id::text),
 			m.player_two_rating_before,
-			COALESCE(m.player_two_solved_at IS NOT NULL, false)
+			COALESCE(m.player_two_solved_at IS NOT NULL, false),
+			m.player_two_solved_at
 		FROM debug_matches m
 		INNER JOIN debug_challenges c ON c.id = m.challenge_id
 		LEFT JOIN users u1 ON u1.id = m.player_one_user_id
@@ -573,6 +644,9 @@ func (r *Repository) GetMatchByUser(ctx context.Context, userID string) (*MatchS
 			return nil, nil
 		}
 		return nil, fmt.Errorf("get debug match by user: %w", err)
+	}
+	if err := r.loadSubmissions(ctx, state); err != nil {
+		return nil, err
 	}
 	return state, nil
 }
@@ -622,15 +696,30 @@ func (r *Repository) CreateSubmission(ctx context.Context, submission Submission
 			run_ms,
 			submitted_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, now())
-		RETURNING id::text, submitted_at
-	`, submission.MatchID, submission.MatchID, submission.UserID, submission.AttemptNo, submission.Language, "", submission.SourceHash, submission.Verdict, mustJSON(map[string]any{"passed": submission.VisiblePassed, "total": submission.VisibleTotal}), mustJSON(map[string]any{"passed": submission.HiddenPassed, "total": submission.HiddenTotal}), submission.BugsFixedCount, submission.CompileMs, submission.RunMs).Scan(&saved.ID, &saved.SubmittedAt)
+		VALUES (
+			$1,
+			$2,
+			$3,
+			(SELECT COALESCE(MAX(attempt_no), 0) + 1 FROM debug_submissions WHERE match_id = $1 AND user_id = $3),
+			$4,
+			$5,
+			$6,
+			$7,
+			$8,
+			$9,
+			$10,
+			$11,
+			$12,
+			now()
+		)
+		RETURNING id::text, attempt_no, submitted_at
+	`, submission.MatchID, submission.ChallengeID, submission.UserID, submission.Language, submission.SourceCode, submission.SourceHash, submission.Verdict, mustJSON(map[string]any{"passed": submission.VisiblePassed, "total": submission.VisibleTotal}), mustJSON(map[string]any{"passed": submission.HiddenPassed, "total": submission.HiddenTotal}), submission.BugsFixedCount, submission.CompileMs, submission.RunMs).Scan(&saved.ID, &saved.AttemptNo, &saved.SubmittedAt)
 	if err != nil {
 		return nil, fmt.Errorf("create debug submission: %w", err)
 	}
 	saved.MatchID = submission.MatchID
+	saved.ChallengeID = submission.ChallengeID
 	saved.UserID = submission.UserID
-	saved.AttemptNo = submission.AttemptNo
 	saved.Language = submission.Language
 	saved.Verdict = submission.Verdict
 	saved.SourceHash = submission.SourceHash
@@ -644,13 +733,65 @@ func (r *Repository) CreateSubmission(ctx context.Context, submission Submission
 	return &saved, nil
 }
 
+func (r *Repository) loadSubmissions(ctx context.Context, state *MatchState) error {
+	if state == nil {
+		return nil
+	}
+
+	rows, err := r.pool.Query(ctx, `
+		SELECT
+			id::text,
+			match_id::text,
+			challenge_id::text,
+			user_id::text,
+			attempt_no,
+			language,
+			source_hash,
+			verdict,
+			visible_test_result,
+			hidden_test_result,
+			bugs_fixed_count,
+			compile_ms,
+			run_ms,
+			submitted_at
+		FROM debug_submissions
+		WHERE match_id = $1
+		ORDER BY submitted_at ASC
+	`, state.ID)
+	if err != nil {
+		return fmt.Errorf("load debug submissions: %w", err)
+	}
+	defer rows.Close()
+
+	state.Submissions = []Submission{}
+	for rows.Next() {
+		submission, err := scanSubmission(rows)
+		if err != nil {
+			return err
+		}
+		state.Submissions = append(state.Submissions, submission)
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate debug submissions: %w", err)
+	}
+	return nil
+}
+
 func (r *Repository) UpdateMatchProgress(ctx context.Context, matchID string, userID string, solved bool) error {
-	column := "player_one_solved_at"
-	if err := r.pool.QueryRow(ctx, `SELECT player_one_user_id::text, player_two_user_id::text FROM debug_matches WHERE id = $1`, matchID).Scan(new(string), new(string)); err != nil {
+	var playerOneID string
+	var playerTwoID string
+	if err := r.pool.QueryRow(ctx, `SELECT player_one_user_id::text, player_two_user_id::text FROM debug_matches WHERE id = $1`, matchID).Scan(&playerOneID, &playerTwoID); err != nil {
 		return fmt.Errorf("load debug match owner columns: %w", err)
 	}
-	if userID == "" {
-		return nil
+
+	column := ""
+	switch userID {
+	case playerOneID:
+		column = "player_one_solved_at"
+	case playerTwoID:
+		column = "player_two_solved_at"
+	default:
+		return fmt.Errorf("user is not part of debug match")
 	}
 	if _, err := r.pool.Exec(ctx, fmt.Sprintf(`UPDATE debug_matches SET %s = CASE WHEN $2 THEN COALESCE(%s, now()) ELSE NULL END, updated_at = now() WHERE id = $1`, column, column), matchID, solved); err != nil {
 		return fmt.Errorf("update debug match progress: %w", err)
@@ -658,16 +799,17 @@ func (r *Repository) UpdateMatchProgress(ctx context.Context, matchID string, us
 	return nil
 }
 
-func (r *Repository) MarkMatchFinished(ctx context.Context, matchID string, winnerUserID *string, finishReason string) error {
-	_, err := r.pool.Exec(ctx, `
+func (r *Repository) MarkMatchFinished(ctx context.Context, matchID string, winnerUserID *string, finishReason string) (bool, error) {
+	tag, err := r.pool.Exec(ctx, `
 		UPDATE debug_matches
 		SET status = 'finished', phase = 'finished', finished_at = now(), winner_user_id = $2, finish_reason = $3, updated_at = now()
 		WHERE id = $1
+			AND status = 'active'
 	`, matchID, winnerUserID, finishReason)
 	if err != nil {
-		return fmt.Errorf("mark debug match finished: %w", err)
+		return false, fmt.Errorf("mark debug match finished: %w", err)
 	}
-	return nil
+	return tag.RowsAffected() > 0, nil
 }
 
 func (r *Repository) InsertRatingRows(ctx context.Context, rows []ratingRow) error {
@@ -703,15 +845,15 @@ func (r *Repository) InsertRatingRows(ctx context.Context, rows []ratingRow) err
 }
 
 type ratingRow struct {
-	UserID       string
-	MatchID      string
-	SeasonID     string
-	RatingBefore int
-	RatingAfter  int
-	RatingDelta  int
-	KFactor      int
-	Result       string
-	Provisional  bool
+	UserID         string
+	MatchID        string
+	SeasonID       string
+	RatingBefore   int
+	RatingAfter    int
+	RatingDelta    int
+	KFactor        int
+	Result         string
+	Provisional    bool
 	WinStreakAfter int
 }
 
@@ -767,6 +909,8 @@ func scanMatch(row interface{ Scan(dest ...any) error }) (*MatchState, error) {
 	var playerTwoUsername string
 	var playerOneRating int
 	var playerTwoRating int
+	var playerOneSolvedAt *time.Time
+	var playerTwoSolvedAt *time.Time
 	if err := row.Scan(
 		&state.ID,
 		&state.Status,
@@ -798,10 +942,12 @@ func scanMatch(row interface{ Scan(dest ...any) error }) (*MatchState, error) {
 		&playerOneUsername,
 		&playerOneRating,
 		&playerOneSolved,
+		&playerOneSolvedAt,
 		&playerTwoID,
 		&playerTwoUsername,
 		&playerTwoRating,
 		&playerTwoSolved,
+		&playerTwoSolvedAt,
 	); err != nil {
 		return nil, err
 	}
@@ -816,11 +962,54 @@ func scanMatch(row interface{ Scan(dest ...any) error }) (*MatchState, error) {
 		return nil, fmt.Errorf("decode match hidden bugs: %w", err)
 	}
 	state.Players = []PlayerSummary{
-		{UserID: playerOneID, Username: playerOneUsername, Rating: playerOneRating, Solved: playerOneSolved},
-		{UserID: playerTwoID, Username: playerTwoUsername, Rating: playerTwoRating, Solved: playerTwoSolved},
+		{UserID: playerOneID, Username: playerOneUsername, Rating: playerOneRating, Solved: playerOneSolved, SolvedAt: playerOneSolvedAt, IsComputer: isComputerUserID(playerOneID)},
+		{UserID: playerTwoID, Username: playerTwoUsername, Rating: playerTwoRating, Solved: playerTwoSolved, SolvedAt: playerTwoSolvedAt, IsComputer: isComputerUserID(playerTwoID)},
 	}
 	state.SecondsRemaining = secondsRemaining(state.StartedAt, state.TimerSeconds)
 	return &state, nil
+}
+
+type scorePayload struct {
+	Passed int `json:"passed"`
+	Total  int `json:"total"`
+}
+
+func scanSubmission(row interface{ Scan(dest ...any) error }) (Submission, error) {
+	var submission Submission
+	var visibleBytes []byte
+	var hiddenBytes []byte
+	if err := row.Scan(
+		&submission.ID,
+		&submission.MatchID,
+		&submission.ChallengeID,
+		&submission.UserID,
+		&submission.AttemptNo,
+		&submission.Language,
+		&submission.SourceHash,
+		&submission.Verdict,
+		&visibleBytes,
+		&hiddenBytes,
+		&submission.BugsFixedCount,
+		&submission.CompileMs,
+		&submission.RunMs,
+		&submission.SubmittedAt,
+	); err != nil {
+		return Submission{}, fmt.Errorf("scan debug submission: %w", err)
+	}
+
+	var visible scorePayload
+	if err := json.Unmarshal(visibleBytes, &visible); err != nil {
+		return Submission{}, fmt.Errorf("decode visible debug submission score: %w", err)
+	}
+	var hidden scorePayload
+	if err := json.Unmarshal(hiddenBytes, &hidden); err != nil {
+		return Submission{}, fmt.Errorf("decode hidden debug submission score: %w", err)
+	}
+	submission.VisiblePassed = visible.Passed
+	submission.VisibleTotal = visible.Total
+	submission.HiddenPassed = hidden.Passed
+	submission.HiddenTotal = hidden.Total
+	return submission, nil
 }
 
 func secondsRemaining(startedAt *time.Time, timerSeconds int) int {

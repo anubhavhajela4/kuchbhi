@@ -232,12 +232,6 @@ export type DebugDuelVisibleTest = {
   expected: string;
 };
 
-export type DebugDuelHiddenBug = {
-  category: string;
-  fixToken?: string;
-  explanation?: string;
-};
-
 export type DebugDuelChallenge = {
   id: string;
   slug: string;
@@ -248,30 +242,24 @@ export type DebugDuelChallenge = {
   difficulty: number;
   tags: string[];
   visibleTests: DebugDuelVisibleTest[];
-  hiddenBugs: DebugDuelHiddenBug[];
-  expectedFixes: string[];
   timeLimitMs: number;
   status: string;
-  version: number;
   createdAt: string;
   updatedAt: string;
 };
 
 export type DebugDuelQueueEntry = {
-  id: string;
+  queueId: string;
   userId: string;
   rating: number;
-  ratingBucket: number;
+  ratingBucket: string;
   language: string;
   status: string;
-  redisEntryKey: string;
-  wsSessionId: string;
   enqueuedAt: string;
-  lastSeenAt: string;
   expiresAt: string;
-  matchedMatchId?: string | null;
-  createdAt: string;
-  updatedAt: string;
+  estimatedWaitSeconds: number;
+  matchedMatchId?: string;
+  requeueAllowed: boolean;
 };
 
 export type DebugDuelSubmission = {
@@ -300,6 +288,8 @@ export type DebugDuelPlayer = {
   username: string;
   rating: number;
   solved: boolean;
+  solvedAt?: string | null;
+  isComputer: boolean;
 };
 
 export type DebugDuelMatch = {
@@ -332,13 +322,13 @@ export type DebugDuelMatchSnapshot = {
 };
 
 export type DebugDuelJoinResponse = {
-  queued: DebugDuelQueueEntry;
+  queued?: DebugDuelQueueEntry | null;
   match?: DebugDuelMatchSnapshot | null;
 };
 
 export type DebugDuelSubmitResponse = {
   submission: DebugDuelSubmission;
-  match: DebugDuelMatch;
+  match: DebugDuelMatchSnapshot;
 };
 
 export type DebugDuelLeaderboardEntry = {
