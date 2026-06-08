@@ -232,6 +232,11 @@ export type DebugDuelVisibleTest = {
   expected: string;
 };
 
+export type DebugDuelOption = {
+  id: string;
+  text: string;
+};
+
 export type DebugDuelChallenge = {
   id: string;
   slug: string;
@@ -241,6 +246,8 @@ export type DebugDuelChallenge = {
   language: string;
   difficulty: number;
   tags: string[];
+  questionKind: string;
+  options: DebugDuelOption[];
   visibleTests: DebugDuelVisibleTest[];
   timeLimitMs: number;
   status: string;
@@ -262,40 +269,46 @@ export type DebugDuelQueueEntry = {
   requeueAllowed: boolean;
 };
 
-export type DebugDuelSubmission = {
+export type DebugDuelAnswer = {
   id: string;
   matchId: string;
-  challengeId: string;
+  questionId: string;
+  roundNo: number;
   userId: string;
-  attemptNo: number;
-  language: string;
-  sourceCode: string;
-  sourceHash: string;
-  verdict: string;
-  visiblePassed: number;
-  visibleTotal: number;
-  hiddenPassed: number;
-  hiddenTotal: number;
-  bugsFixedCount: number;
-  compileMs: number;
-  runMs: number;
-  submittedAt: string;
-  createdAt: string;
+  selectedOptionId: string;
+  correct: boolean;
+  pointsAwarded: number;
+  responseMs: number;
+  answeredAt: string;
 };
 
 export type DebugDuelPlayer = {
   userId: string;
   username: string;
   rating: number;
+  score: number;
   solved: boolean;
   solvedAt?: string | null;
   isComputer: boolean;
+};
+
+export type DebugDuelRound = {
+  matchId: string;
+  questionId: string;
+  roundNo: number;
+  question: DebugDuelChallenge;
+  winnerUserId?: string | null;
+  openedAt?: string | null;
+  closedAt?: string | null;
+  createdAt: string;
 };
 
 export type DebugDuelMatch = {
   id: string;
   challenge: DebugDuelChallenge;
   players: DebugDuelPlayer[];
+  rounds: DebugDuelRound[];
+  answers: DebugDuelAnswer[];
   status: string;
   phase: string;
   startedAt?: string | null;
@@ -305,7 +318,8 @@ export type DebugDuelMatch = {
   secondsRemaining: number;
   winnerUserId?: string | null;
   finishReason?: string | null;
-  submissions?: DebugDuelSubmission[];
+  questionCount: number;
+  currentRoundNo: number;
   createdAt: string;
   updatedAt: string;
 };
@@ -314,7 +328,10 @@ export type DebugDuelMatchSnapshot = {
   match: DebugDuelMatch;
   challenge: DebugDuelChallenge;
   players: DebugDuelPlayer[];
-  submissions: DebugDuelSubmission[];
+  rounds: DebugDuelRound[];
+  currentRound?: DebugDuelRound | null;
+  answers: DebugDuelAnswer[];
+  scores: Record<string, number>;
   secondsLeft: number;
   phase: string;
   visibleScore: number;
@@ -327,7 +344,7 @@ export type DebugDuelJoinResponse = {
 };
 
 export type DebugDuelSubmitResponse = {
-  submission: DebugDuelSubmission;
+  answer: DebugDuelAnswer;
   match: DebugDuelMatchSnapshot;
 };
 

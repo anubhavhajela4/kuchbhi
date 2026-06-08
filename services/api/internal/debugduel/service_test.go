@@ -5,79 +5,90 @@ import (
 	"time"
 )
 
-func TestEvaluateSubmissionIgnoresFixTokensInComments(t *testing.T) {
-	challenge := Challenge{
-		VisibleTests:  []VisibleTest{{Name: "sample-1", Expected: "3"}},
-		ExpectedFixes: []string{"high = (int)a.size() - 1", "low <= high"},
+func TestCurrentRoundUsesFirstOpenedUnclosedRound(t *testing.T) {
+	now := time.Date(2026, 6, 8, 10, 0, 0, 0, time.UTC)
+	match := MatchState{
+		Rounds: []MatchRound{
+			{RoundNo: 1, OpenedAt: &now, ClosedAt: &now},
+			{RoundNo: 2, OpenedAt: &now},
+			{RoundNo: 3},
+		},
 	}
 
-	result := evaluateSubmission(challenge, `
-		// high = (int)a.size() - 1
-		// low <= high
-		int search(vector<int>& a, int target) { return 0; }
-	`)
-
-	if result.solved {
-		t.Fatalf("expected comment-only fix tokens to be rejected")
-	}
-	if result.hiddenPassed != 0 {
-		t.Fatalf("expected no hidden fixes, got %d", result.hiddenPassed)
+	current := match.currentRound()
+	if current == nil || current.RoundNo != 2 {
+		t.Fatalf("expected round 2 to be active, got %+v", current)
 	}
 }
 
-func TestEvaluateSubmissionAcceptsCompactFixTokens(t *testing.T) {
-	challenge := Challenge{
-		VisibleTests:  []VisibleTest{{Name: "sample-1", Expected: "3"}},
-		ExpectedFixes: []string{"high = (int)a.size() - 1", "low <= high"},
-	}
-
-	result := evaluateSubmission(challenge, `
-		int search(vector<int>& a, int target) {
-			int low = 0, high = (int)a.size()-1;
-			while (low<=high) { return low; }
-			return -1;
-		}
-	`)
-
-	if !result.solved {
-		t.Fatalf("expected normalized fix tokens to be accepted")
-	}
-	if result.hiddenPassed != 2 {
-		t.Fatalf("expected two hidden fixes, got %d", result.hiddenPassed)
-	}
-}
-
-func TestDetermineOutcomeUsesSolveTimeWhenBothPlayersSolve(t *testing.T) {
-	first := time.Date(2026, 6, 8, 10, 0, 0, 0, time.UTC)
-	second := first.Add(3 * time.Second)
+func TestDetermineOutcomeUsesPointLeader(t *testing.T) {
 	match := MatchState{
 		ID: "match-1",
 		Players: []PlayerSummary{
-			{UserID: "player-one", Rating: 1500, Solved: true, SolvedAt: &second},
-			{UserID: "player-two", Rating: 1500, Solved: true, SolvedAt: &first},
+			{UserID: "player-one", Rating: 1500},
+			{UserID: "player-two", Rating: 1500},
+		},
+		Answers: []Answer{
+			{UserID: "player-one", PointsAwarded: 1},
+			{UserID: "player-one", PointsAwarded: 1},
+			{UserID: "player-two", PointsAwarded: 1},
 		},
 		SecondsRemaining: 120,
 	}
 
 	winner, reason, rows := determineOutcome(match)
 
-	if winner == nil || *winner != "player-two" {
-		t.Fatalf("expected earlier solver to win, got %v", winner)
+	if winner == nil || *winner != "player-one" {
+		t.Fatalf("expected player-one to win, got %v", winner)
 	}
-	if reason != "race_condition" {
-		t.Fatalf("expected race_condition, got %s", reason)
+	if reason != "points_lead" {
+		t.Fatalf("expected points_lead, got %s", reason)
 	}
 	if len(rows) != 2 {
 		t.Fatalf("expected rating rows for both humans, got %d", len(rows))
 	}
+	if rows[0].Result != "win" || rows[1].Result != "loss" {
+		t.Fatalf("unexpected rating results: %+v", rows)
+	}
 }
 
-func TestDetermineOutcomeGivesComputerWinOnTimeout(t *testing.T) {
+func TestDetermineOutcomeDrawKeepsWinnerNil(t *testing.T) {
+	match := MatchState{
+		ID: "match-1",
+		Players: []PlayerSummary{
+			{UserID: "player-one", Rating: 1500},
+			{UserID: "player-two", Rating: 1500},
+		},
+		Answers: []Answer{
+			{UserID: "player-one", PointsAwarded: 1},
+			{UserID: "player-two", PointsAwarded: 1},
+		},
+		SecondsRemaining: 0,
+	}
+
+	winner, reason, rows := determineOutcome(match)
+
+	if winner != nil {
+		t.Fatalf("expected draw with nil winner, got %v", winner)
+	}
+	if reason != "timer_expired" {
+		t.Fatalf("expected timer_expired draw reason, got %s", reason)
+	}
+	if len(rows) != 2 || rows[0].Result != "draw" || rows[1].Result != "draw" {
+		t.Fatalf("expected draw rating rows, got %+v", rows)
+	}
+}
+
+func TestComputerIsExcludedFromRatingRows(t *testing.T) {
 	match := MatchState{
 		ID: "match-1",
 		Players: []PlayerSummary{
 			{UserID: "human", Rating: 1500},
 			{UserID: debugDuelComputerUserID, Rating: 1500, IsComputer: true},
+		},
+		Answers: []Answer{
+			{UserID: debugDuelComputerUserID, PointsAwarded: 3},
+			{UserID: "human", PointsAwarded: 1},
 		},
 		SecondsRemaining: 0,
 	}
@@ -85,10 +96,10 @@ func TestDetermineOutcomeGivesComputerWinOnTimeout(t *testing.T) {
 	winner, reason, rows := determineOutcome(match)
 
 	if winner == nil || *winner != debugDuelComputerUserID {
-		t.Fatalf("expected computer to win on timeout, got %v", winner)
+		t.Fatalf("expected computer to win, got %v", winner)
 	}
-	if reason != "bot_survived" {
-		t.Fatalf("expected bot_survived, got %s", reason)
+	if reason != "points_lead" {
+		t.Fatalf("expected points_lead, got %s", reason)
 	}
 	if len(rows) != 1 || rows[0].UserID != "human" || rows[0].Result != "loss" {
 		t.Fatalf("expected one human loss rating row, got %+v", rows)

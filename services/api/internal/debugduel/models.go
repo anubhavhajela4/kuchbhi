@@ -2,6 +2,11 @@ package debugduel
 
 import "time"
 
+type QuestionOption struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
+}
+
 type VisibleTest struct {
 	Name     string `json:"name"`
 	Input    string `json:"input"`
@@ -15,21 +20,25 @@ type HiddenBug struct {
 }
 
 type Challenge struct {
-	ID            string        `json:"id"`
-	Slug          string        `json:"slug"`
-	Title         string        `json:"title"`
-	Statement     string        `json:"statement"`
-	BuggyCode     string        `json:"buggyCode"`
-	Language      string        `json:"language"`
-	Difficulty    int           `json:"difficulty"`
-	Tags          []string      `json:"tags"`
-	VisibleTests  []VisibleTest `json:"visibleTests"`
-	Status        string        `json:"status"`
-	TimeLimitMs   int           `json:"timeLimitMs"`
-	ExpectedFixes []string      `json:"-"`
-	HiddenBugs    []HiddenBug   `json:"-"`
-	CreatedAt     time.Time     `json:"createdAt"`
-	UpdatedAt     time.Time     `json:"updatedAt"`
+	ID              string           `json:"id"`
+	Slug            string           `json:"slug"`
+	Title           string           `json:"title"`
+	Statement       string           `json:"statement"`
+	BuggyCode       string           `json:"buggyCode"`
+	Language        string           `json:"language"`
+	Difficulty      int              `json:"difficulty"`
+	Tags            []string         `json:"tags"`
+	QuestionKind    string           `json:"questionKind"`
+	Options         []QuestionOption `json:"options"`
+	Status          string           `json:"status"`
+	TimeLimitMs     int              `json:"timeLimitMs"`
+	CorrectOptionID string           `json:"-"`
+	Explanation     string           `json:"-"`
+	VisibleTests    []VisibleTest    `json:"visibleTests,omitempty"`
+	ExpectedFixes   []string         `json:"-"`
+	HiddenBugs      []HiddenBug      `json:"-"`
+	CreatedAt       time.Time        `json:"createdAt"`
+	UpdatedAt       time.Time        `json:"updatedAt"`
 }
 
 type QueueState struct {
@@ -50,35 +59,42 @@ type PlayerSummary struct {
 	UserID     string     `json:"userId"`
 	Username   string     `json:"username"`
 	Rating     int        `json:"rating"`
+	Score      int        `json:"score"`
 	Solved     bool       `json:"solved"`
 	SolvedAt   *time.Time `json:"solvedAt,omitempty"`
 	IsComputer bool       `json:"isComputer"`
 }
 
-type Submission struct {
-	ID             string    `json:"id"`
-	MatchID        string    `json:"matchId"`
-	ChallengeID    string    `json:"challengeId"`
-	UserID         string    `json:"userId"`
-	AttemptNo      int       `json:"attemptNo"`
-	Language       string    `json:"language"`
-	Verdict        string    `json:"verdict"`
-	SourceCode     string    `json:"-"`
-	SourceHash     string    `json:"sourceHash"`
-	VisiblePassed  int       `json:"visiblePassed"`
-	VisibleTotal   int       `json:"visibleTotal"`
-	HiddenPassed   int       `json:"hiddenPassed"`
-	HiddenTotal    int       `json:"hiddenTotal"`
-	BugsFixedCount int       `json:"bugsFixedCount"`
-	CompileMs      int       `json:"compileMs"`
-	RunMs          int       `json:"runMs"`
-	SubmittedAt    time.Time `json:"submittedAt"`
+type MatchRound struct {
+	MatchID      string     `json:"matchId"`
+	QuestionID   string     `json:"questionId"`
+	RoundNo      int        `json:"roundNo"`
+	Question     Challenge  `json:"question"`
+	WinnerUserID *string    `json:"winnerUserId,omitempty"`
+	OpenedAt     *time.Time `json:"openedAt,omitempty"`
+	ClosedAt     *time.Time `json:"closedAt,omitempty"`
+	CreatedAt    time.Time  `json:"createdAt"`
+}
+
+type Answer struct {
+	ID               string    `json:"id"`
+	MatchID          string    `json:"matchId"`
+	QuestionID       string    `json:"questionId"`
+	RoundNo          int       `json:"roundNo"`
+	UserID           string    `json:"userId"`
+	SelectedOptionID string    `json:"selectedOptionId"`
+	Correct          bool      `json:"correct"`
+	PointsAwarded    int       `json:"pointsAwarded"`
+	ResponseMs       int       `json:"responseMs"`
+	AnsweredAt       time.Time `json:"answeredAt"`
 }
 
 type MatchState struct {
 	ID                 string          `json:"id"`
 	Challenge          Challenge       `json:"challenge"`
 	Players            []PlayerSummary `json:"players"`
+	Rounds             []MatchRound    `json:"rounds"`
+	Answers            []Answer        `json:"answers"`
 	Status             string          `json:"status"`
 	Phase              string          `json:"phase"`
 	StartedAt          *time.Time      `json:"startedAt,omitempty"`
@@ -88,7 +104,8 @@ type MatchState struct {
 	SecondsRemaining   int             `json:"secondsRemaining"`
 	WinnerUserID       *string         `json:"winnerUserId,omitempty"`
 	FinishReason       *string         `json:"finishReason,omitempty"`
-	Submissions        []Submission    `json:"submissions,omitempty"`
+	QuestionCount      int             `json:"questionCount"`
+	CurrentRoundNo     int             `json:"currentRoundNo"`
 	CreatedAt          time.Time       `json:"createdAt"`
 	UpdatedAt          time.Time       `json:"updatedAt"`
 }
@@ -107,7 +124,10 @@ type MatchSnapshot struct {
 	Match        MatchState      `json:"match"`
 	Challenge    Challenge       `json:"challenge"`
 	Players      []PlayerSummary `json:"players"`
-	Submissions  []Submission    `json:"submissions"`
+	Rounds       []MatchRound    `json:"rounds"`
+	CurrentRound *MatchRound     `json:"currentRound,omitempty"`
+	Answers      []Answer        `json:"answers"`
+	Scores       map[string]int  `json:"scores"`
 	SecondsLeft  int             `json:"secondsLeft"`
 	Phase        string          `json:"phase"`
 	VisibleScore int             `json:"visibleScore"`
@@ -115,13 +135,13 @@ type MatchSnapshot struct {
 }
 
 type SubmitRequest struct {
-	Language   string `json:"language"`
-	SourceCode string `json:"sourceCode"`
+	QuestionID       string `json:"questionId"`
+	SelectedOptionID string `json:"selectedOptionId"`
 }
 
 type SubmitResponse struct {
-	Submission Submission    `json:"submission"`
-	Match      MatchSnapshot `json:"match"`
+	Answer Answer        `json:"answer"`
+	Match  MatchSnapshot `json:"match"`
 }
 
 type LeaderboardEntry struct {

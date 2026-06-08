@@ -1,14 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  ArrowRight,
-  Bolt,
-  CheckCircle2,
-  Clock3,
+  Brain,
   Crown,
   Flame,
-  Flag,
   Loader2,
   Play,
   RefreshCw,
@@ -16,6 +12,7 @@ import {
   Swords,
   Trophy,
   XCircle,
+  Zap,
 } from "lucide-react";
 
 import { apiBaseUrl, apiDelete, apiGet, apiPost } from "@/lib/api";
@@ -24,12 +21,13 @@ import type {
   DebugDuelChallenge,
   DebugDuelJoinResponse,
   DebugDuelLeaderboardEntry,
-  DebugDuelMatch,
   DebugDuelMatchSnapshot,
+  DebugDuelOption,
   DebugDuelPlayer,
+  DebugDuelQueueEntry,
+  DebugDuelRound,
   DebugDuelStateResponse,
   DebugDuelSubmitResponse,
-  DebugDuelVisibleTest,
 } from "@/types/api";
 
 type WebSocketEvent = {
@@ -43,41 +41,23 @@ type WebSocketEvent = {
 type DebugDuelStage = "lobby" | "queue" | "arena" | "result";
 type OpponentMode = "auto" | "live" | "computer";
 
-const starterCode = `// Fix the boundary bug so both sample cases pass.
-int search(vector<int>& a, int target) {
-  int low = 0, high = (int)a.size();
-  while (low < high) {
-    int mid = (low + high) / 2;
-    if (a[mid] < target) low = mid + 1;
-    else high = mid;
-  }
-  return low;
-}`;
-
 export function DebugDuelView() {
   const [stage, setStage] = useState<DebugDuelStage>("lobby");
-  const [challenges, setChallenges] = useState<DebugDuelChallenge[]>([]);
+  const [questions, setQuestions] = useState<DebugDuelChallenge[]>([]);
   const [leaderboard, setLeaderboard] = useState<DebugDuelLeaderboardEntry[]>([]);
-  const [activeChallengeID, setActiveChallengeID] = useState<string | null>(null);
-  const [queue, setQueue] = useState<DebugDuelJoinResponse["queued"] | null>(null);
+  const [queue, setQueue] = useState<DebugDuelQueueEntry | null>(null);
   const [match, setMatch] = useState<DebugDuelMatchSnapshot | null>(null);
-  const [editorValue, setEditorValue] = useState(starterCode);
   const [language, setLanguage] = useState("cpp");
   const [opponentMode, setOpponentMode] = useState<OpponentMode>("auto");
   const [loading, setLoading] = useState(true);
   const [joining, setJoining] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const [submittingOption, setSubmittingOption] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [socketState, setSocketState] = useState<"idle" | "connecting" | "connected" | "closed">("idle");
   const [eventLog, setEventLog] = useState<string[]>([]);
-  const [visibleTestCount, setVisibleTestCount] = useState({ passed: 0, total: 0 });
-  const [ratingDelta, setRatingDelta] = useState<number | null>(null);
   const socketRef = useRef<WebSocket | null>(null);
   const currentUserID = useMemo(() => decodeTokenSubject(getAuthToken()), []);
-
-  const selectedChallenge = useMemo(() => {
-    return challenges.find((challenge) => challenge.id === activeChallengeID) ?? challenges[0] ?? null;
-  }, [activeChallengeID, challenges]);
+  const activeMatchID = match?.match.id ?? null;
 
   useEffect(() => {
     let cancelled = false;
@@ -86,7 +66,7 @@ export function DebugDuelView() {
       try {
         setLoading(true);
         setError(null);
-        const [challengeResponse, leaderboardResponse, stateResponse] = await Promise.all([
+        const [questionResponse, leaderboardResponse, stateResponse] = await Promise.all([
           apiGet<{ challenges: DebugDuelChallenge[] }>("/debug-duel/challenges"),
           apiGet<{ entries: DebugDuelLeaderboardEntry[] }>("/debug-duel/leaderboard"),
           apiGet<DebugDuelStateResponse>("/debug-duel/state"),
@@ -96,22 +76,14 @@ export function DebugDuelView() {
           return;
         }
 
-        setChallenges(challengeResponse.challenges);
+        setQuestions(questionResponse.challenges);
         setLeaderboard(leaderboardResponse.entries);
 
         if (stateResponse.match) {
           hydrateMatch(stateResponse.match);
-          setStage(stateResponse.match.match.status === "finished" ? "result" : "arena");
         } else if (stateResponse.queue) {
           setQueue(stateResponse.queue);
           setStage("queue");
-        }
-
-        const firstChallenge = challengeResponse.challenges[0];
-        if (firstChallenge) {
-          setActiveChallengeID((current) => current ?? firstChallenge.id);
-          setEditorValue((current) => current === starterCode ? firstChallenge.buggyCode : current);
-          setLanguage((current) => current || firstChallenge.language || "cpp");
         }
       } catch (err) {
         if (!cancelled) {
@@ -131,7 +103,7 @@ export function DebugDuelView() {
   }, []);
 
   useEffect(() => {
-    if (!match) {
+    if (!activeMatchID) {
       if (socketRef.current) {
         socketRef.current.close();
         socketRef.current = null;
@@ -150,7 +122,7 @@ export function DebugDuelView() {
 
     const wsBase = apiBaseUrl!.replace(/^http/, "ws");
     const socket = new WebSocket(
-      `${wsBase}/debug-duel/ws/${encodeURIComponent(match.match.id)}?access_token=${encodeURIComponent(token)}`,
+      `${wsBase}/debug-duel/ws/${encodeURIComponent(activeMatchID)}?access_token=${encodeURIComponent(token)}`,
     );
     socketRef.current = socket;
     setSocketState("connecting");
@@ -161,32 +133,24 @@ export function DebugDuelView() {
     socket.onmessage = (event) => {
       try {
         const payload = JSON.parse(event.data) as WebSocketEvent;
-        appendEvent(payload.type);
+        appendEvent(readableEvent(payload.type));
 
         if (payload.type === "match_state_sync" || payload.type === "match_found") {
           hydrateMatch(payload.data as DebugDuelMatchSnapshot);
-          setStage("arena");
         }
         if (payload.type === "queue_state_sync") {
-          setQueue(payload.data as DebugDuelJoinResponse["queued"]);
+          setQueue(payload.data as DebugDuelQueueEntry);
           setStage("queue");
         }
-        if (payload.type === "timer_update") {
-          const data = payload.data as { secondsLeft?: number } | undefined;
-          if (data?.secondsLeft != null) {
-            setMatch((current) => current ? { ...current, secondsLeft: data.secondsLeft ?? current.secondsLeft } : current);
-          }
-        }
-        if (payload.type === "opponent_solved") {
-          appendEvent("opponent solved");
+        if (payload.type === "answer_submitted") {
+          const data = payload.data as DebugDuelSubmitResponse;
+          hydrateMatch(data.match);
         }
         if (payload.type === "match_finished") {
           hydrateMatch(payload.data as DebugDuelMatchSnapshot);
-          setStage("result");
-          setRatingDelta(16);
         }
       } catch {
-        // ignore malformed event payloads
+        // Ignore malformed socket payloads.
       }
     };
 
@@ -194,18 +158,12 @@ export function DebugDuelView() {
       socket.close();
       socketRef.current = null;
     };
-  }, [match]);
+  }, [activeMatchID]);
 
   function hydrateMatch(snapshot: DebugDuelMatchSnapshot) {
     setMatch(snapshot);
+    setQueue(null);
     setStage(snapshot.match.status === "finished" ? "result" : "arena");
-    setActiveChallengeID(snapshot.challenge.id);
-    setLanguage(snapshot.challenge.language);
-    setEditorValue(snapshot.challenge.buggyCode);
-    setVisibleTestCount({
-      passed: snapshot.submissions.at(-1)?.visiblePassed ?? 0,
-      total: snapshot.submissions.at(-1)?.visibleTotal ?? snapshot.challenge.visibleTests.length,
-    });
   }
 
   function appendEvent(label: string) {
@@ -213,11 +171,6 @@ export function DebugDuelView() {
   }
 
   async function joinQueue() {
-    if (!selectedChallenge) {
-      setError("No published challenges are available yet.");
-      return;
-    }
-
     try {
       setJoining(true);
       setError(null);
@@ -226,11 +179,12 @@ export function DebugDuelView() {
         { language, opponentMode },
       );
       setQueue(result.queued ?? null);
-      setStage(result.match ? "arena" : "queue");
       if (result.match) {
         hydrateMatch(result.match);
+      } else {
+        setStage("queue");
       }
-      appendEvent("queued for match");
+      appendEvent("Entered matchmaking");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to join the queue");
     } finally {
@@ -242,46 +196,39 @@ export function DebugDuelView() {
     try {
       await apiDelete("/debug-duel/queue");
       setQueue(null);
+      setMatch(null);
       setStage("lobby");
-      appendEvent("left queue");
+      appendEvent("Left matchmaking");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to leave the queue");
     }
   }
 
-  async function submitCode() {
+  async function submitAnswer(round: DebugDuelRound, option: DebugDuelOption) {
     if (!match) {
       return;
     }
 
     try {
-      setSubmitting(true);
+      setSubmittingOption(option.id);
       setError(null);
-      const result = await apiPost<DebugDuelSubmitResponse, { language: string; sourceCode: string }>(
+      const result = await apiPost<DebugDuelSubmitResponse, { questionId: string; selectedOptionId: string }>(
         `/debug-duel/matches/${encodeURIComponent(match.match.id)}/submit`,
-        { language, sourceCode: editorValue },
+        { questionId: round.questionId, selectedOptionId: option.id },
       );
-      setMatch(result.match);
-      setVisibleTestCount({ passed: result.submission.visiblePassed, total: result.submission.visibleTotal });
-      if (result.match.match.status === "finished") {
-        setStage("result");
-        setRatingDelta(18);
-      }
-      appendEvent(`submission ${result.submission.verdict}`);
+      hydrateMatch(result.match);
+      appendEvent(result.answer.correct ? "Correct answer" : "Wrong answer");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to submit code");
+      setError(err instanceof Error ? err.message : "Failed to submit answer");
     } finally {
-      setSubmitting(false);
+      setSubmittingOption(null);
     }
   }
 
   const activeMatch = match?.match ?? null;
-  const challenge = match?.challenge ?? selectedChallenge;
-  const opponent = activeMatch
-    ? activeMatch.players.find((player) => currentUserID ? player.userId !== currentUserID : player.isComputer) ??
-      activeMatch.players.find((player) => player.userId !== activeMatch.players[0]?.userId) ??
-      undefined
-    : undefined;
+  const players = match?.players ?? [];
+  const me = currentUserID ? players.find((player) => player.userId === currentUserID) : undefined;
+  const opponent = players.find((player) => player.userId !== me?.userId) ?? players.find((player) => player.isComputer);
 
   return (
     <main className="debug-duel-grid min-h-screen bg-[#05070b] text-foreground">
@@ -290,18 +237,18 @@ export function DebugDuelView() {
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <p className="font-mono text-[10px] uppercase tracking-[0.3em] text-tertiary">
-                live competitive debugging
+                real-time cp quiz battle
               </p>
               <h1 className="mt-3 text-4xl font-semibold tracking-tight text-white md:text-5xl">
                 Debug Duel
               </h1>
               <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground md:text-base">
-                Fix the hidden bug set faster than your opponent. Visible samples are live, hidden tests are server-side, and every submit is another swing at the rating ladder.
+                Ten CP bug and reasoning questions. First correct answer wins the round. Highest score after 10 rounds wins the duel.
               </p>
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
-              <MetricPill icon={<Trophy className="h-4 w-4" />} label="Season" value="Ranked" />
-              <MetricPill icon={<Bolt className="h-4 w-4" />} label="Queue" value={queue ? queue.status : "idle"} />
+              <MetricPill icon={<Trophy className="h-4 w-4" />} label="Format" value="10 rounds" />
+              <MetricPill icon={<Zap className="h-4 w-4" />} label="Queue" value={queue ? queue.status : "idle"} />
               <MetricPill icon={<Shield className="h-4 w-4" />} label="Socket" value={socketState} />
             </div>
           </div>
@@ -317,47 +264,39 @@ export function DebugDuelView() {
           <LoadingPanel />
         ) : stage === "lobby" ? (
           <LobbyPanel
-            challenge={challenge}
-            challenges={challenges}
-            leaderboard={leaderboard}
-            language={language}
-            onChallengeChange={(id) => {
-              setActiveChallengeID(id);
-              const next = challenges.find((candidate) => candidate.id === id);
-              if (next) {
-                setEditorValue(next.buggyCode);
-                setLanguage(next.language);
-              }
-            }}
-            onJoin={joinQueue}
-            joining={joining}
-            onLanguageChange={setLanguage}
-            opponentMode={opponentMode}
-            onOpponentModeChange={setOpponentMode}
             eventLog={eventLog}
+            joining={joining}
+            language={language}
+            leaderboard={leaderboard}
+            onJoin={joinQueue}
+            onLanguageChange={setLanguage}
+            onOpponentModeChange={setOpponentMode}
+            opponentMode={opponentMode}
+            questions={questions}
           />
         ) : stage === "queue" ? (
           <QueuePanel queue={queue} onCancel={leaveQueue} />
-        ) : stage === "arena" && match && challenge ? (
+        ) : stage === "arena" && match && activeMatch ? (
           <ArenaPanel
-            activeMatch={activeMatch}
-            challenge={challenge}
-            editorValue={editorValue}
+            currentUserID={currentUserID}
             eventLog={eventLog}
-            language={language}
-            opponent={opponent}
-            onEditorChange={setEditorValue}
-            onSubmit={submitCode}
+            match={match}
+            me={me}
             onLeaveQueue={leaveQueue}
-            submitting={submitting}
-            visibleTestCount={visibleTestCount}
+            onSubmitAnswer={submitAnswer}
+            opponent={opponent}
+            submittingOption={submittingOption}
           />
         ) : match ? (
-          <ResultPanel match={match} ratingDelta={ratingDelta} onRematch={() => {
-            setStage("lobby");
-            setMatch(null);
-            setRatingDelta(null);
-          }} />
+          <ResultPanel
+            currentUserID={currentUserID}
+            match={match}
+            onRematch={() => {
+              setStage("lobby");
+              setMatch(null);
+              setQueue(null);
+            }}
+          />
         ) : null}
       </section>
     </main>
@@ -382,33 +321,29 @@ function decodeTokenSubject(token: string | null): string | null {
 }
 
 function LobbyPanel({
-  challenge,
-  challenges,
-  leaderboard,
-  language,
-  onChallengeChange,
-  onJoin,
-  joining,
-  onLanguageChange,
-  opponentMode,
-  onOpponentModeChange,
   eventLog,
+  joining,
+  language,
+  leaderboard,
+  onJoin,
+  onLanguageChange,
+  onOpponentModeChange,
+  opponentMode,
+  questions,
 }: {
-  challenge: DebugDuelChallenge | null;
-  challenges: DebugDuelChallenge[];
-  leaderboard: DebugDuelLeaderboardEntry[];
-  language: string;
-  onChallengeChange: (id: string) => void;
-  onJoin: () => void;
-  joining: boolean;
-  onLanguageChange: (value: string) => void;
-  opponentMode: OpponentMode;
-  onOpponentModeChange: (value: OpponentMode) => void;
   eventLog: string[];
+  joining: boolean;
+  language: string;
+  leaderboard: DebugDuelLeaderboardEntry[];
+  onJoin: () => void;
+  onLanguageChange: (value: string) => void;
+  onOpponentModeChange: (value: OpponentMode) => void;
+  opponentMode: OpponentMode;
+  questions: DebugDuelChallenge[];
 }) {
   const modes: Array<{ value: OpponentMode; label: string; detail: string }> = [
-    { value: "auto", label: "Auto fallback", detail: "Try a live player, then start a bot duel." },
-    { value: "live", label: "Live only", detail: "Wait in queue for a nearby human player." },
+    { value: "auto", label: "Auto fallback", detail: "Try live matchmaking, then start a bot battle." },
+    { value: "live", label: "Live only", detail: "Wait for a human opponent in your rating bucket." },
     { value: "computer", label: "Computer", detail: "Start instantly against CodePulse Bot." },
   ];
 
@@ -419,11 +354,11 @@ function LobbyPanel({
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div>
               <p className="font-mono text-[10px] uppercase tracking-[0.3em] text-tertiary">matchmaking bay</p>
-              <h2 className="mt-2 text-2xl font-semibold text-white">Enter the queue</h2>
+              <h2 className="mt-2 text-2xl font-semibold text-white">Start a 10-question battle</h2>
             </div>
             <button
               className="inline-flex h-11 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-glow transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60"
-              disabled={joining || !challenge}
+              disabled={joining || questions.length === 0}
               onClick={() => { void onJoin(); }}
               type="button"
             >
@@ -432,9 +367,10 @@ function LobbyPanel({
             </button>
           </div>
 
-          <div className="mt-6 grid gap-4 md:grid-cols-2">
-            <CardMetric label="Match format" value="1v1 ranked" detail="Short, repeatable sessions" />
-            <CardMetric label="Session length" value={`${challenge ? Math.round(challenge.timeLimitMs / 1000) : 180}s`} detail="Timer-driven race" />
+          <div className="mt-6 grid gap-4 md:grid-cols-3">
+            <CardMetric label="Rounds" value="10" detail="One point per question" />
+            <CardMetric label="Question bank" value={String(questions.length)} detail="CP bug and logic prompts" />
+            <CardMetric label="Win condition" value="Max score" detail="First correct answer wins each round" />
           </div>
 
           <div className="mt-5 grid gap-3 md:grid-cols-3">
@@ -457,28 +393,14 @@ function LobbyPanel({
 
           <div className="mt-5 grid gap-4 md:grid-cols-[minmax(0,1fr)_240px]">
             <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-xs uppercase tracking-[0.2em] text-tertiary">selected challenge</p>
-                  <h3 className="mt-1 text-xl font-semibold text-white">{challenge?.title ?? "No challenge loaded"}</h3>
-                </div>
-                {challenge ? <ChallengeBadge difficulty={challenge.difficulty} /> : null}
-              </div>
+              <p className="text-xs uppercase tracking-[0.2em] text-tertiary">battle style</p>
+              <h3 className="mt-1 text-xl font-semibold text-white">CP bug instincts under pressure</h3>
               <p className="mt-3 text-sm leading-6 text-muted-foreground">
-                {challenge?.statement ?? "Refresh after the backend migration lands to load published challenges."}
+                Questions ask for wrong lines, edge-case failures, correct outputs, invariants, and algorithm assumptions. You are not submitting code; you are racing to diagnose.
               </p>
-              {challenge ? (
-                <div className="mt-4 flex flex-wrap gap-2">
-                  {challenge.tags.map((tag) => (
-                    <span key={tag} className="rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 text-[11px] uppercase tracking-[0.16em] text-muted-foreground">
-                      {tag}
-                    </span>
-                  ))}
-                </div>
-              ) : null}
             </div>
             <div className="rounded-2xl border border-white/10 bg-[#060910] p-4">
-              <p className="text-xs uppercase tracking-[0.2em] text-tertiary">language</p>
+              <p className="text-xs uppercase tracking-[0.2em] text-tertiary">language theme</p>
               <select
                 className="mt-3 w-full rounded-xl border border-white/10 bg-white/[0.04] px-3 py-3 text-sm text-foreground outline-none transition focus:border-primary/50"
                 value={language}
@@ -489,7 +411,7 @@ function LobbyPanel({
                 <option value="python">Python</option>
               </select>
               <p className="mt-3 text-xs leading-5 text-muted-foreground">
-                V1 uses a lightweight server-side bug checker, so the language choice is mostly for display and future sandbox compatibility.
+                V1 question bank is C++ heavy because most CP bugs are easiest to represent with C++ snippets.
               </p>
             </div>
           </div>
@@ -498,81 +420,52 @@ function LobbyPanel({
         <section className="debug-duel-appear glass-panel rounded-3xl border border-white/10 bg-[#08101c]/80 p-6">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <p className="font-mono text-[10px] uppercase tracking-[0.3em] text-tertiary">challenge board</p>
-              <h3 className="mt-2 text-xl font-semibold text-white">Pick your bug arena</h3>
+              <p className="font-mono text-[10px] uppercase tracking-[0.3em] text-tertiary">sample question pool</p>
+              <h3 className="mt-2 text-xl font-semibold text-white">Battle prompts</h3>
             </div>
             <span className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1 text-[11px] uppercase tracking-[0.16em] text-muted-foreground">
-              {challenges.length} live challenges
+              hidden answers
             </span>
           </div>
           <div className="mt-4 grid gap-3 md:grid-cols-2">
-            {challenges.map((item) => (
-              <button
-                key={item.id}
-                className={`rounded-2xl border p-4 text-left transition ${item.id === challenge?.id ? "border-primary/40 bg-primary/10" : "border-white/10 bg-white/[0.03] hover:border-white/20 hover:bg-white/[0.05]"}`}
-                onClick={() => onChallengeChange(item.id)}
-                type="button"
-              >
+            {questions.slice(0, 6).map((item) => (
+              <div key={item.id} className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
                 <div className="flex items-center justify-between gap-3">
                   <h4 className="font-semibold text-white">{item.title}</h4>
                   <ChallengeBadge difficulty={item.difficulty} />
                 </div>
                 <p className="mt-2 line-clamp-2 text-sm leading-6 text-muted-foreground">{item.statement}</p>
-              </button>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {item.tags.slice(0, 3).map((tag) => (
+                    <span key={tag} className="rounded-full border border-white/10 bg-black/30 px-2 py-1 text-[10px] uppercase tracking-[0.14em] text-muted-foreground">
+                      {tag}
+                    </span>
+                  ))}
+                </div>
+              </div>
             ))}
           </div>
         </section>
       </div>
 
       <aside className="grid gap-6">
-        <section className="debug-duel-appear glass-panel rounded-3xl border border-white/10 bg-[#08101c]/80 p-6">
-          <div className="flex items-center gap-3">
-            <Trophy className="h-5 w-5 text-primary" />
-            <h3 className="text-lg font-semibold text-white">Seasonal board</h3>
-          </div>
-          <div className="mt-4 grid gap-3">
-            {leaderboard.slice(0, 5).map((entry, index) => (
-              <div key={entry.userId} className="flex items-center justify-between rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3">
-                <div>
-                  <p className="text-sm font-semibold text-white">#{index + 1} {entry.username}</p>
-                  <p className="text-xs text-muted-foreground">{entry.matches} matches • {entry.wins}W/{entry.losses}L</p>
-                </div>
-                <span className="rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-sm font-semibold text-primary">
-                  {entry.rating}
-                </span>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section className="debug-duel-appear glass-panel rounded-3xl border border-white/10 bg-[#08101c]/80 p-6">
-          <div className="flex items-center gap-3">
-            <Flame className="h-5 w-5 text-secondary" />
-            <h3 className="text-lg font-semibold text-white">Live feed</h3>
-          </div>
-          <div className="mt-4 space-y-2">
-            {eventLog.length > 0 ? eventLog.map((line) => (
-              <div key={line} className="rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-muted-foreground">
-                {line}
-              </div>
-            )) : (
-              <p className="text-sm text-muted-foreground">Start the queue to see socket events, countdown updates, and match results.</p>
-            )}
-          </div>
-        </section>
+        <LeaderboardPanel leaderboard={leaderboard} />
+        <LiveFeedPanel eventLog={eventLog} />
       </aside>
     </div>
   );
 }
 
-function QueuePanel({ queue, onCancel }: { queue: DebugDuelJoinResponse["queued"] | null; onCancel: () => void }) {
+function QueuePanel({ queue, onCancel }: { queue: DebugDuelQueueEntry | null; onCancel: () => void }) {
   return (
     <section className="debug-duel-appear mx-auto grid max-w-4xl gap-6 rounded-3xl border border-white/10 bg-[linear-gradient(135deg,rgba(12,16,28,0.96),rgba(8,11,18,0.98)_50%,rgba(33,16,46,0.92))] p-6 md:p-8">
       <div className="flex items-center justify-between gap-3">
         <div>
           <p className="font-mono text-[10px] uppercase tracking-[0.3em] text-tertiary">matchmaking</p>
-          <h2 className="mt-2 text-3xl font-semibold text-white">Searching for an equal fight</h2>
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">{queue ? `Queued in bucket ${queue.ratingBucket}. The matcher will widen nearby buckets if wait time grows.` : "Waiting for queue state..."}</p>
+          <h2 className="mt-2 text-3xl font-semibold text-white">Searching for a live opponent</h2>
+          <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">
+            {queue ? `Queued in bucket ${queue.ratingBucket}. Auto mode starts a bot battle immediately if no player is waiting.` : "Waiting for queue state..."}
+          </p>
         </div>
         <button className="inline-flex h-11 items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-4 text-sm font-semibold text-muted-foreground transition hover:border-white/20 hover:text-white" onClick={onCancel} type="button">
           <XCircle className="h-4 w-4" />
@@ -582,7 +475,7 @@ function QueuePanel({ queue, onCancel }: { queue: DebugDuelJoinResponse["queued"
 
       <div className="grid gap-4 md:grid-cols-3">
         <CardMetric label="Rating" value={queue ? String(queue.rating) : "--"} detail="Used for match buckets" />
-        <CardMetric label="Language" value={queue?.language ?? "--"} detail="Editor + future sandbox" />
+        <CardMetric label="Language" value={queue?.language ?? "--"} detail="Question theme" />
         <CardMetric label="Expires" value={queue ? new Date(queue.expiresAt).toLocaleTimeString() : "--"} detail="Auto-cancel on timeout" />
       </div>
 
@@ -593,7 +486,7 @@ function QueuePanel({ queue, onCancel }: { queue: DebugDuelJoinResponse["queued"
           </div>
           <div>
             <p className="text-xs uppercase tracking-[0.2em] text-tertiary">queue active</p>
-            <p className="mt-1 text-sm text-muted-foreground">A match appears as soon as a nearby player is online.</p>
+            <p className="mt-1 text-sm text-muted-foreground">The match starts when a nearby player joins with the same language theme.</p>
           </div>
         </div>
       </div>
@@ -602,214 +495,327 @@ function QueuePanel({ queue, onCancel }: { queue: DebugDuelJoinResponse["queued"
 }
 
 function ArenaPanel({
-  activeMatch,
-  challenge,
-  editorValue,
+  currentUserID,
   eventLog,
-  language,
-  opponent,
-  onEditorChange,
-  onSubmit,
+  match,
+  me,
   onLeaveQueue,
-  submitting,
-  visibleTestCount,
+  onSubmitAnswer,
+  opponent,
+  submittingOption,
 }: {
-  activeMatch: DebugDuelMatch | null;
-  challenge: DebugDuelChallenge;
-  editorValue: string;
+  currentUserID: string | null;
   eventLog: string[];
-  language: string;
-  opponent: DebugDuelPlayer | undefined;
-  onEditorChange: (value: string) => void;
-  onSubmit: () => void;
+  match: DebugDuelMatchSnapshot;
+  me: DebugDuelPlayer | undefined;
   onLeaveQueue: () => void;
-  submitting: boolean;
-  visibleTestCount: { passed: number; total: number };
+  onSubmitAnswer: (round: DebugDuelRound, option: DebugDuelOption) => void;
+  opponent: DebugDuelPlayer | undefined;
+  submittingOption: string | null;
 }) {
-  const secondsLeft = activeMatch?.secondsRemaining ?? Math.ceil((activeMatch?.timerSeconds ?? 0) / 1);
+  const round = match.currentRound ?? null;
+  const myAnswer = round && currentUserID
+    ? match.answers.find((answer) => answer.roundNo === round.roundNo && answer.userId === currentUserID)
+    : undefined;
+  const secondsLeft = match.match.secondsRemaining;
+
+  if (!round) {
+    return (
+      <LoadingPanel label="Finalizing the battle result..." />
+    );
+  }
+
   return (
-    <div className="grid gap-6 xl:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.8fr)]">
+    <div className="grid gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.75fr)]">
       <section className="debug-duel-appear grid gap-4 rounded-3xl border border-white/10 bg-[#09111d]/90 p-4 shadow-[0_0_80px_rgba(0,0,0,0.35)] md:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3">
           <div>
-            <p className="font-mono text-[10px] uppercase tracking-[0.25em] text-tertiary">debug arena</p>
-            <h2 className="mt-1 text-xl font-semibold text-white">{challenge.title}</h2>
+            <p className="font-mono text-[10px] uppercase tracking-[0.25em] text-tertiary">round {round.roundNo} of {match.rounds.length}</p>
+            <h2 className="mt-1 text-xl font-semibold text-white">{round.question.title}</h2>
           </div>
           <div className="debug-duel-timer rounded-2xl border border-primary/20 bg-primary/10 px-4 py-2 text-center text-primary">
-            <p className="text-[10px] uppercase tracking-[0.25em]">time left</p>
+            <p className="text-[10px] uppercase tracking-[0.25em]">match time</p>
             <p className="text-2xl font-semibold">{Math.max(0, secondsLeft)}s</p>
           </div>
         </div>
 
-        <div className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(280px,0.75fr)]">
-          <div className="rounded-3xl border border-white/10 bg-[#05070b] p-4">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="text-xs uppercase tracking-[0.2em] text-tertiary">code editor</p>
-                <h3 className="mt-1 text-lg font-semibold text-white">Patch the bug fast</h3>
-              </div>
-              <span className="rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 text-[11px] uppercase tracking-[0.16em] text-muted-foreground">
-                {language}
-              </span>
+        <Scoreboard me={me} opponent={opponent} />
+        <RoundRail rounds={match.rounds} currentRoundNo={round.roundNo} />
+
+        <div className="rounded-3xl border border-white/10 bg-[#05070b] p-5">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <p className="text-xs uppercase tracking-[0.2em] text-tertiary">{round.question.questionKind.replace(/_/g, " ")}</p>
+              <h3 className="mt-2 max-w-3xl text-2xl font-semibold leading-tight text-white">{round.question.statement}</h3>
             </div>
-            <textarea
-              className="mt-4 min-h-[420px] w-full rounded-2xl border border-white/10 bg-black/70 p-4 font-mono text-[13px] leading-6 text-foreground outline-none transition placeholder:text-muted-foreground focus:border-primary/50"
-              spellCheck={false}
-              value={editorValue}
-              onChange={(event) => onEditorChange(event.target.value)}
-            />
-            <div className="mt-4 flex flex-wrap gap-3">
-              <button className="inline-flex h-11 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-glow transition hover:-translate-y-0.5 disabled:cursor-not-allowed disabled:opacity-60" disabled={submitting} onClick={onSubmit} type="button">
-                {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}
-                Submit code
-              </button>
-              <button className="inline-flex h-11 items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-4 text-sm font-semibold text-muted-foreground transition hover:border-white/20 hover:text-white" onClick={onLeaveQueue} type="button">
-                <RefreshCw className="h-4 w-4" />
-                Leave queue
-              </button>
-            </div>
+            <ChallengeBadge difficulty={round.question.difficulty} />
           </div>
 
-          <div className="grid gap-4">
-            <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-4">
-              <p className="text-xs uppercase tracking-[0.2em] text-tertiary">opponent radar</p>
-              <h3 className="mt-2 text-lg font-semibold text-white">{opponent?.username ?? "Waiting..."}</h3>
-              <p className="mt-2 text-sm text-muted-foreground">
-                {opponent ? `Rating ${opponent.rating}. They need the same bug set, same timer, same pressure.` : "Your opponent snapshot appears once the match is live."}
-              </p>
-            </div>
+          {round.question.buggyCode ? (
+            <pre className="mt-5 overflow-x-auto rounded-2xl border border-white/10 bg-black/70 p-4 text-sm leading-6 text-muted-foreground">
+              <code>{round.question.buggyCode}</code>
+            </pre>
+          ) : null}
 
-            <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-4">
-              <p className="text-xs uppercase tracking-[0.2em] text-tertiary">visible tests</p>
-              <div className="mt-3 space-y-3">
-                {challenge.visibleTests.map((test) => (
-                  <VisibleTestCard key={test.name} test={test} />
-                ))}
-              </div>
-              <div className="mt-4 flex items-center justify-between rounded-2xl border border-white/10 bg-black/40 px-4 py-3">
-                <div>
-                  <p className="text-xs uppercase tracking-[0.2em] text-tertiary">current pass rate</p>
-                  <p className="text-2xl font-semibold text-white">{visibleTestCount.passed}/{visibleTestCount.total}</p>
-                </div>
-                <CheckCircle2 className="h-6 w-6 text-success" />
-              </div>
-            </div>
-
-            <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-4">
-              <p className="text-xs uppercase tracking-[0.2em] text-tertiary">match feed</p>
-              <div className="mt-3 space-y-2">
-                {eventLog.length > 0 ? eventLog.map((line) => (
-                  <div key={line} className="rounded-2xl border border-white/10 bg-black/30 px-3 py-2 text-sm text-muted-foreground">
-                    {line}
+          <div className="mt-5 grid gap-3">
+            {round.question.options.map((option) => {
+              const selected = myAnswer?.selectedOptionId === option.id;
+              const disabled = Boolean(myAnswer) || Boolean(submittingOption);
+              return (
+                <button
+                  className={`group rounded-2xl border p-4 text-left transition ${
+                    selected
+                      ? myAnswer?.correct
+                        ? "border-emerald-400/30 bg-emerald-500/10 text-emerald-100"
+                        : "border-red-400/30 bg-red-500/10 text-red-100"
+                      : "border-white/10 bg-white/[0.03] text-muted-foreground hover:border-primary/30 hover:bg-primary/10 hover:text-white"
+                  } disabled:cursor-not-allowed disabled:opacity-80`}
+                  disabled={disabled}
+                  key={option.id}
+                  onClick={() => { void onSubmitAnswer(round, option); }}
+                  type="button"
+                >
+                  <div className="flex items-start gap-3">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-black/40 font-mono text-sm text-primary">
+                      {submittingOption === option.id ? <Loader2 className="h-4 w-4 animate-spin" /> : option.id}
+                    </span>
+                    <span className="text-sm leading-6">{option.text}</span>
                   </div>
-                )) : (
-                  <p className="text-sm text-muted-foreground">Socket events and opponent progress appear here.</p>
-                )}
-              </div>
-            </div>
+                </button>
+              );
+            })}
           </div>
+
+          {myAnswer ? (
+            <div className={`mt-4 rounded-2xl border px-4 py-3 text-sm ${myAnswer.correct ? "border-emerald-400/20 bg-emerald-500/10 text-emerald-100" : "border-red-400/20 bg-red-500/10 text-red-100"}`}>
+              {myAnswer.correct ? "You won this round. Loading the next question..." : "Wrong answer. In a live duel, your opponent can still steal this round."}
+            </div>
+          ) : null}
         </div>
       </section>
 
       <aside className="grid gap-4">
-        <InfoCard title="Challenge briefing" icon={<Swords className="h-4 w-4" />}>
-          <p>{challenge.statement}</p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            {challenge.tags.map((tag) => (
-              <span key={tag} className="rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 text-[11px] uppercase tracking-[0.16em] text-muted-foreground">
-                {tag}
-              </span>
-            ))}
+        <InfoCard title="Opponent radar" icon={<Swords className="h-4 w-4" />}>
+          <p className="text-white">{opponent?.username ?? "Waiting..."}</p>
+          <p className="mt-2">Rating {opponent?.rating ?? "--"} • Score {opponent?.score ?? 0}</p>
+          <p className="mt-2">First correct answer wins each point. Wrong answers do not reveal the correct option.</p>
+        </InfoCard>
+
+        <InfoCard title="Question types" icon={<Brain className="h-4 w-4" />}>
+          <p>Wrong line, correct result, edge case, invariant, complexity, and CP concept traps.</p>
+        </InfoCard>
+
+        <InfoCard title="Live feed" icon={<Flame className="h-4 w-4" />}>
+          <div className="space-y-2">
+            {eventLog.length > 0 ? eventLog.map((line) => (
+              <div key={line} className="rounded-2xl border border-white/10 bg-black/30 px-3 py-2 text-sm text-muted-foreground">
+                {line}
+              </div>
+            )) : (
+              <p>Socket events and opponent progress appear here.</p>
+            )}
           </div>
         </InfoCard>
 
-        <InfoCard title="Race pressure" icon={<Clock3 className="h-4 w-4" />}>
-          <p>Short timer, unlimited submits, hidden tests only on the server. The faster fix wins the rating swing.</p>
-        </InfoCard>
-
-        <InfoCard title="Scoring model" icon={<Flag className="h-4 w-4" />}>
-          <p>Visible samples give quick feedback. Hidden checks stay server-side, so accepted means the required bug pattern was fixed without leaking answer tokens.</p>
-        </InfoCard>
+        <button className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-4 text-sm font-semibold text-muted-foreground transition hover:border-white/20 hover:text-white" onClick={onLeaveQueue} type="button">
+          <RefreshCw className="h-4 w-4" />
+          Leave battle
+        </button>
       </aside>
     </div>
   );
 }
 
 function ResultPanel({
+  currentUserID,
   match,
-  ratingDelta,
   onRematch,
 }: {
+  currentUserID: string | null;
   match: DebugDuelMatchSnapshot;
-  ratingDelta: number | null;
   onRematch: () => void;
 }) {
   const winner = match.match.winnerUserId;
+  const isWinner = winner && currentUserID && winner === currentUserID;
+  const sortedPlayers = [...match.players].sort((a, b) => b.score - a.score);
   return (
     <section className="debug-duel-appear mx-auto grid max-w-5xl gap-6 rounded-3xl border border-white/10 bg-[linear-gradient(135deg,rgba(12,16,28,0.96),rgba(7,9,14,0.98)_50%,rgba(31,16,43,0.92))] p-6 md:p-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="font-mono text-[10px] uppercase tracking-[0.3em] text-tertiary">match finished</p>
-          <h2 className="mt-2 text-3xl font-semibold text-white">{winner ? "Victory secured" : "Time expired"}</h2>
-          <p className="mt-2 text-sm text-muted-foreground">{match.match.finishReason ?? "timer_expired"}</p>
+          <p className="font-mono text-[10px] uppercase tracking-[0.3em] text-tertiary">battle finished</p>
+          <h2 className="mt-2 text-3xl font-semibold text-white">
+            {winner ? (isWinner ? "You won the duel" : "Opponent won the duel") : "Battle ended in a draw"}
+          </h2>
+          <p className="mt-2 text-sm text-muted-foreground">{match.match.finishReason ?? "points_tied"}</p>
         </div>
-        <div className={`rounded-2xl border px-4 py-3 text-center ${winner ? "border-success/30 bg-success/10 text-success" : "border-red-400/20 bg-red-500/10 text-red-100"}`}>
-          <p className="text-[10px] uppercase tracking-[0.2em]">rating change</p>
-          <p className="text-3xl font-semibold">{ratingDelta ?? 0 >= 0 ? "+" : ""}{ratingDelta ?? 0}</p>
-        </div>
+        <button className="inline-flex h-11 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-glow transition hover:-translate-y-0.5" onClick={onRematch} type="button">
+          <Play className="h-4 w-4" />
+          Play again
+        </button>
       </div>
 
       <div className="grid gap-4 md:grid-cols-3">
-        <CardMetric label="Visible tests" value={`${match.submissions.at(-1)?.visiblePassed ?? 0}/${match.challenge.visibleTests.length}`} detail="Sample test performance" />
-        <CardMetric label="Hidden checks" value={`${match.submissions.at(-1)?.hiddenPassed ?? 0}/${match.submissions.at(-1)?.hiddenTotal ?? 0}`} detail="Server-side score" />
-        <CardMetric label="Timer pressure" value={`${match.match.secondsRemaining}s`} detail="Time remaining at finish" />
+        <CardMetric label="Rounds" value={`${match.rounds.length}/10`} detail="Questions played" />
+        <CardMetric label="Winner score" value={String(sortedPlayers[0]?.score ?? 0)} detail={sortedPlayers[0]?.username ?? "No winner"} />
+        <CardMetric label="Finish" value={match.match.finishReason ?? "points"} detail="Rating updated after result" />
       </div>
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(300px,0.7fr)]">
         <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-5">
-          <p className="text-xs uppercase tracking-[0.2em] text-tertiary">submissions</p>
+          <p className="text-xs uppercase tracking-[0.2em] text-tertiary">round history</p>
           <div className="mt-4 space-y-3">
-            {match.submissions.map((submission) => (
-              <div key={submission.id} className="rounded-2xl border border-white/10 bg-black/30 px-4 py-3">
-                <div className="flex items-center justify-between gap-3">
-                  <p className="font-semibold text-white">Attempt {submission.attemptNo}</p>
-                  <span className="rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-[11px] uppercase tracking-[0.16em] text-primary">
-                    {submission.verdict}
-                  </span>
+            {match.rounds.map((round) => {
+              const answers = match.answers.filter((answer) => answer.roundNo === round.roundNo);
+              const winnerName = match.players.find((player) => player.userId === round.winnerUserId)?.username;
+              return (
+                <div key={round.questionId} className="rounded-2xl border border-white/10 bg-black/30 px-4 py-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="font-semibold text-white">Round {round.roundNo}: {round.question.title}</p>
+                    <span className="rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-[11px] uppercase tracking-[0.16em] text-primary">
+                      {winnerName ?? "no point"}
+                    </span>
+                  </div>
+                  <p className="mt-2 text-sm text-muted-foreground">
+                    {answers.length > 0
+                      ? answers.map((answer) => `${playerName(match.players, answer.userId)}: ${answer.correct ? "+1" : "0"}`).join(" • ")
+                      : "No answers submitted"}
+                  </p>
                 </div>
-                <p className="mt-2 text-sm text-muted-foreground">Visible {submission.visiblePassed}/{submission.visibleTotal} • Hidden {submission.hiddenPassed}/{submission.hiddenTotal}</p>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
 
         <div className="grid gap-4">
-          <InfoCard title="Match summary" icon={<Crown className="h-4 w-4" />}>
-            <p>Two players, one buggy snippet, unlimited iterations. The sharper diagnosis won the duel.</p>
-          </InfoCard>
-          <InfoCard title="Next step" icon={<ArrowRight className="h-4 w-4" />}>
-            <button className="inline-flex h-11 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-glow transition hover:-translate-y-0.5" onClick={onRematch} type="button">
-              Play again
-            </button>
-          </InfoCard>
+          {sortedPlayers.map((player, index) => (
+            <div key={player.userId} className="rounded-3xl border border-white/10 bg-white/[0.03] p-5">
+              <div className="flex items-center gap-3">
+                {index === 0 ? <Crown className="h-5 w-5 text-primary" /> : <Shield className="h-5 w-5 text-muted-foreground" />}
+                <div>
+                  <p className="font-semibold text-white">{player.username}</p>
+                  <p className="text-sm text-muted-foreground">Rating {player.rating}</p>
+                </div>
+              </div>
+              <p className="mt-4 text-4xl font-semibold text-white">{player.score}</p>
+              <p className="text-xs uppercase tracking-[0.2em] text-tertiary">points</p>
+            </div>
+          ))}
         </div>
       </div>
     </section>
   );
 }
 
-function LoadingPanel() {
+function Scoreboard({ me, opponent }: { me?: DebugDuelPlayer; opponent?: DebugDuelPlayer }) {
   return (
-    <div className="debug-duel-appear mx-auto flex min-h-[320px] max-w-3xl items-center justify-center rounded-3xl border border-white/10 bg-white/[0.03]">
-      <div className="text-center">
-        <Loader2 className="mx-auto h-8 w-8 animate-spin text-primary" />
-        <p className="mt-4 text-sm text-muted-foreground">Loading challenges and duel state...</p>
+    <div className="grid gap-3 md:grid-cols-2">
+      <PlayerScoreCard label="You" player={me} />
+      <PlayerScoreCard label={opponent?.isComputer ? "Computer" : "Opponent"} player={opponent} />
+    </div>
+  );
+}
+
+function PlayerScoreCard({ label, player }: { label: string; player?: DebugDuelPlayer }) {
+  return (
+    <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <p className="text-xs uppercase tracking-[0.2em] text-tertiary">{label}</p>
+          <h3 className="mt-1 text-lg font-semibold text-white">{player?.username ?? "Waiting..."}</h3>
+        </div>
+        <div className="rounded-2xl border border-primary/20 bg-primary/10 px-4 py-2 text-center text-primary">
+          <p className="text-[10px] uppercase tracking-[0.2em]">score</p>
+          <p className="text-2xl font-semibold">{player?.score ?? 0}</p>
+        </div>
       </div>
     </div>
   );
 }
 
-function MetricPill({ icon, label, value }: { icon: React.ReactNode; label: string; value: string }) {
+function RoundRail({ rounds, currentRoundNo }: { rounds: DebugDuelRound[]; currentRoundNo: number }) {
+  return (
+    <div className="grid grid-cols-5 gap-2 md:grid-cols-10">
+      {rounds.map((round) => {
+        const active = round.roundNo === currentRoundNo;
+        const done = Boolean(round.closedAt);
+        return (
+          <div
+            className={`rounded-xl border px-3 py-2 text-center text-xs font-semibold transition ${
+              active
+                ? "border-primary/40 bg-primary/15 text-primary"
+                : done
+                  ? "border-emerald-400/20 bg-emerald-500/10 text-emerald-100"
+                  : "border-white/10 bg-white/[0.03] text-muted-foreground"
+            }`}
+            key={round.questionId}
+          >
+            Q{round.roundNo}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function LeaderboardPanel({ leaderboard }: { leaderboard: DebugDuelLeaderboardEntry[] }) {
+  return (
+    <section className="debug-duel-appear glass-panel rounded-3xl border border-white/10 bg-[#08101c]/80 p-6">
+      <div className="flex items-center gap-3">
+        <Trophy className="h-5 w-5 text-primary" />
+        <h3 className="text-lg font-semibold text-white">Seasonal board</h3>
+      </div>
+      <div className="mt-4 grid gap-3">
+        {leaderboard.slice(0, 5).map((entry, index) => (
+          <div key={entry.userId} className="flex items-center justify-between rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3">
+            <div>
+              <p className="text-sm font-semibold text-white">#{index + 1} {entry.username}</p>
+              <p className="text-xs text-muted-foreground">{entry.matches} matches • {entry.wins}W/{entry.losses}L</p>
+            </div>
+            <span className="rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-sm font-semibold text-primary">
+              {entry.rating}
+            </span>
+          </div>
+        ))}
+        {leaderboard.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No ranked debug battles yet.</p>
+        ) : null}
+      </div>
+    </section>
+  );
+}
+
+function LiveFeedPanel({ eventLog }: { eventLog: string[] }) {
+  return (
+    <section className="debug-duel-appear glass-panel rounded-3xl border border-white/10 bg-[#08101c]/80 p-6">
+      <div className="flex items-center gap-3">
+        <Flame className="h-5 w-5 text-secondary" />
+        <h3 className="text-lg font-semibold text-white">Live feed</h3>
+      </div>
+      <div className="mt-4 space-y-2">
+        {eventLog.length > 0 ? eventLog.map((line) => (
+          <div key={line} className="rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-muted-foreground">
+            {line}
+          </div>
+        )) : (
+          <p className="text-sm text-muted-foreground">Start matchmaking to see battle events.</p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function LoadingPanel({ label = "Loading Debug Duel..." }: { label?: string }) {
+  return (
+    <div className="debug-duel-appear mx-auto flex min-h-[320px] max-w-3xl items-center justify-center rounded-3xl border border-white/10 bg-white/[0.03]">
+      <div className="text-center">
+        <Loader2 className="mx-auto h-8 w-8 animate-spin text-primary" />
+        <p className="mt-4 text-sm text-muted-foreground">{label}</p>
+      </div>
+    </div>
+  );
+}
+
+function MetricPill({ icon, label, value }: { icon: ReactNode; label: string; value: string }) {
   return (
     <div className="rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3">
       <div className="flex items-center gap-3 text-sm text-muted-foreground">
@@ -836,22 +842,7 @@ function ChallengeBadge({ difficulty }: { difficulty: number }) {
   return <span className={`rounded-full border px-3 py-1 text-[11px] uppercase tracking-[0.16em] ${tone}`}>Elo {difficulty}</span>;
 }
 
-function VisibleTestCard({ test }: { test: DebugDuelVisibleTest }) {
-  return (
-    <div className="rounded-2xl border border-white/10 bg-black/30 p-3">
-      <div className="flex items-center justify-between gap-3">
-        <p className="font-semibold text-white">{test.name}</p>
-        <span className="rounded-full border border-white/10 bg-white/[0.03] px-2 py-1 text-[11px] uppercase tracking-[0.14em] text-muted-foreground">
-          sample
-        </span>
-      </div>
-      <p className="mt-2 text-xs text-muted-foreground">Input: {test.input}</p>
-      <p className="mt-1 text-xs text-muted-foreground">Expected: {test.expected}</p>
-    </div>
-  );
-}
-
-function InfoCard({ title, icon, children }: { title: string; icon: React.ReactNode; children: React.ReactNode }) {
+function InfoCard({ title, icon, children }: { title: string; icon: ReactNode; children: ReactNode }) {
   return (
     <div className="rounded-3xl border border-white/10 bg-white/[0.03] p-5">
       <div className="flex items-center gap-2 text-sm font-semibold text-white">
@@ -861,4 +852,25 @@ function InfoCard({ title, icon, children }: { title: string; icon: React.ReactN
       <div className="mt-3 text-sm leading-6 text-muted-foreground">{children}</div>
     </div>
   );
+}
+
+function playerName(players: DebugDuelPlayer[], userID: string) {
+  return players.find((player) => player.userId === userID)?.username ?? "Player";
+}
+
+function readableEvent(type: string) {
+  switch (type) {
+    case "match_found":
+      return "Match found";
+    case "match_state_sync":
+      return "Battle synced";
+    case "answer_submitted":
+      return "Answer submitted";
+    case "match_finished":
+      return "Battle finished";
+    case "computer_joined":
+      return "CodePulse Bot joined";
+    default:
+      return type.replace(/_/g, " ");
+  }
 }

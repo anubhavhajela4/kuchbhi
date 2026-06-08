@@ -3,6 +3,7 @@ package debugduel
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"math"
@@ -20,6 +21,7 @@ type Service struct {
 	logger        *slog.Logger
 	queueTTL      time.Duration
 	matchDuration time.Duration
+	questionCount int
 	redis         *redis.Client
 }
 
@@ -42,6 +44,7 @@ func NewService(repo *Repository, logger *slog.Logger) *Service {
 		logger:        logger,
 		queueTTL:      2 * time.Minute,
 		matchDuration: 5 * time.Minute,
+		questionCount: 10,
 		redis:         repo.redis,
 	}
 }
@@ -219,59 +222,54 @@ func (s *Service) Submit(ctx context.Context, userID string, matchID string, req
 	if match.Status != "active" {
 		return nil, fmt.Errorf("match is not active")
 	}
-	if req.Language == "" {
-		req.Language = match.Challenge.Language
+	questionID := strings.TrimSpace(req.QuestionID)
+	selectedOptionID := strings.ToUpper(strings.TrimSpace(req.SelectedOptionID))
+	if questionID == "" || selectedOptionID == "" {
+		return nil, fmt.Errorf("questionId and selectedOptionId are required")
 	}
-	assessment := evaluateSubmission(match.Challenge, req.SourceCode)
-	submission := Submission{
-		MatchID:        matchID,
-		ChallengeID:    match.Challenge.ID,
-		UserID:         userID,
-		Language:       req.Language,
-		Verdict:        assessment.verdict,
-		SourceCode:     req.SourceCode,
-		SourceHash:     sourceHash(req.SourceCode),
-		VisiblePassed:  assessment.visiblePassed,
-		VisibleTotal:   assessment.visibleTotal,
-		HiddenPassed:   assessment.hiddenPassed,
-		HiddenTotal:    assessment.hiddenTotal,
-		BugsFixedCount: assessment.fixedCount,
-		CompileMs:      assessment.compileMs,
-		RunMs:          assessment.runMs,
+	round := match.currentRound()
+	if round == nil {
+		if err := s.maybeFinishMatch(ctx, match); err != nil {
+			return nil, err
+		}
+		return nil, fmt.Errorf("match has no active question")
 	}
-	created, err := s.repo.CreateSubmission(ctx, submission)
+	if round.QuestionID != questionID {
+		return nil, fmt.Errorf("question is not active")
+	}
+	if !isValidOption(round.Question.Options, selectedOptionID) {
+		return nil, fmt.Errorf("selected option is invalid")
+	}
+
+	correct := strings.EqualFold(round.Question.CorrectOptionID, selectedOptionID)
+	answer, _, err := s.repo.RecordAnswer(ctx, match, userID, questionID, selectedOptionID, correct)
 	if err != nil {
 		return nil, err
 	}
-	match.Submissions = append(match.Submissions, *created)
 
-	if assessment.solved {
-		if err := s.markSolved(ctx, matchID, userID); err != nil {
-			return nil, err
-		}
-		updatedMatch, err := s.repo.GetMatchByID(ctx, matchID)
-		if err != nil {
-			return nil, err
-		}
-		match = updatedMatch
-	}
-
-	if err := s.maybeFinishMatch(ctx, match); err != nil {
-		return nil, err
-	}
 	updatedMatch, err := s.repo.GetMatchByID(ctx, matchID)
 	if err != nil {
 		return nil, err
 	}
-	response := &SubmitResponse{Submission: *created, Match: *snapshotMatch(updatedMatch)}
-	s.sendEvent(userID, MatchEvent{Type: "code_submitted", MatchID: matchID, EventID: eventID("code_submitted"), TS: time.Now().UTC(), Data: response})
-	if updatedMatch != nil {
-		for _, player := range updatedMatch.Players {
-			if player.UserID != userID {
-				s.sendEvent(player.UserID, MatchEvent{Type: "opponent_progress", MatchID: matchID, EventID: eventID("opponent_progress"), TS: time.Now().UTC(), Data: response.Submission})
-			}
+	if isComputerMatch(updatedMatch) && !correct && updatedMatch.currentRound() != nil && updatedMatch.currentRound().QuestionID == questionID {
+		if _, _, botErr := s.repo.RecordAnswer(ctx, updatedMatch, debugDuelComputerUserID, questionID, round.Question.CorrectOptionID, true); botErr != nil && !errors.Is(botErr, ErrRoundClosed) {
+			return nil, botErr
+		}
+		updatedMatch, err = s.repo.GetMatchByID(ctx, matchID)
+		if err != nil {
+			return nil, err
 		}
 	}
+
+	if err := s.maybeFinishMatch(ctx, updatedMatch); err != nil {
+		return nil, err
+	}
+	updatedMatch, err = s.repo.GetMatchByID(ctx, matchID)
+	if err != nil {
+		return nil, err
+	}
+	response := &SubmitResponse{Answer: *answer, Match: *snapshotMatch(updatedMatch)}
+	s.broadcastMatchEvent(updatedMatch, "answer_submitted", response)
 	return response, nil
 }
 
@@ -305,14 +303,14 @@ func (s *Service) tryMatch(ctx context.Context, queued QueueState) (*MatchState,
 	if candidate.UserID == queued.UserID {
 		return nil, nil
 	}
-	challenge, err := s.repo.PickChallengeForRating(ctx, queued.Rating)
+	questions, err := s.repo.PickQuestionSetForRating(ctx, queued.Rating, s.questionCount)
 	if err != nil {
 		return nil, err
 	}
-	if challenge == nil {
+	if len(questions) == 0 {
 		return nil, nil
 	}
-	match, err := s.repo.CreateMatch(ctx, queued.UserID, candidate.UserID, challenge, queued.Rating, candidate.Rating, 180)
+	match, err := s.repo.CreateMatch(ctx, queued.UserID, candidate.UserID, questions, queued.Rating, candidate.Rating, int(s.matchDuration.Seconds()))
 	if err != nil {
 		return nil, err
 	}
@@ -331,7 +329,6 @@ func (s *Service) tryMatch(ctx context.Context, queued QueueState) (*MatchState,
 	snapshot := snapshotMatch(match)
 	for _, player := range match.Players {
 		s.sendEvent(player.UserID, MatchEvent{Type: "match_found", MatchID: match.ID, EventID: eventID("match_found"), TS: time.Now().UTC(), Data: snapshot})
-		s.sendEvent(player.UserID, MatchEvent{Type: "countdown_started", MatchID: match.ID, EventID: eventID("countdown_started"), TS: time.Now().UTC(), Data: map[string]any{"matchId": match.ID, "durationSeconds": 3, "startsAt": time.Now().UTC().Add(3 * time.Second)}})
 	}
 	return match, nil
 }
@@ -340,15 +337,15 @@ func (s *Service) createComputerMatch(ctx context.Context, userID string, rating
 	if err := s.repo.EnsureComputerUser(ctx, debugDuelComputerUserID); err != nil {
 		return nil, err
 	}
-	challenge, err := s.repo.PickChallengeForRating(ctx, rating)
+	questions, err := s.repo.PickQuestionSetForRating(ctx, rating, s.questionCount)
 	if err != nil {
 		return nil, err
 	}
-	if challenge == nil {
-		return nil, fmt.Errorf("no published debug duel challenges available")
+	if len(questions) == 0 {
+		return nil, fmt.Errorf("no published debug duel questions available")
 	}
 	computerRating := computerRatingFor(rating)
-	match, err := s.repo.CreateMatch(ctx, userID, debugDuelComputerUserID, challenge, rating, computerRating, 180)
+	match, err := s.repo.CreateMatch(ctx, userID, debugDuelComputerUserID, questions, rating, computerRating, int(s.matchDuration.Seconds()))
 	if err != nil {
 		return nil, err
 	}
@@ -357,27 +354,11 @@ func (s *Service) createComputerMatch(ctx context.Context, userID string, rating
 	return match, nil
 }
 
-func (s *Service) markSolved(ctx context.Context, matchID string, userID string) error {
-	match, err := s.repo.GetMatchByID(ctx, matchID)
-	if err != nil || match == nil {
-		return err
-	}
-	if err := s.repo.UpdateMatchProgress(ctx, matchID, userID, true); err != nil {
-		return err
-	}
-	for _, player := range match.Players {
-		if player.UserID != userID {
-			s.sendEvent(player.UserID, MatchEvent{Type: "opponent_solved", MatchID: matchID, EventID: eventID("opponent_solved"), TS: time.Now().UTC(), Data: map[string]any{"opponentUserId": userID, "matchId": matchID}})
-		}
-	}
-	return nil
-}
-
 func (s *Service) maybeFinishMatch(ctx context.Context, match *MatchState) error {
 	if match == nil || match.Status != "active" {
 		return nil
 	}
-	if match.SecondsRemaining > 0 && !bothSolved(match) && !computerHumanSolved(match) {
+	if match.SecondsRemaining > 0 && match.currentRound() != nil {
 		return nil
 	}
 	winner, reason, ratings := determineOutcome(*match)
@@ -395,12 +376,7 @@ func (s *Service) maybeFinishMatch(ctx context.Context, match *MatchState) error
 	if err != nil {
 		return err
 	}
-	snapshot := snapshotMatch(updated)
-	for _, player := range updated.Players {
-		if !player.IsComputer {
-			s.sendEvent(player.UserID, MatchEvent{Type: "match_finished", MatchID: match.ID, EventID: eventID("match_finished"), TS: time.Now().UTC(), Data: snapshot})
-		}
-	}
+	s.broadcastMatchEvent(updated, "match_finished", snapshotMatch(updated))
 	return nil
 }
 
@@ -422,10 +398,19 @@ func (s *Service) reapExpiredMatches(ctx context.Context) error {
 }
 
 func (s *Service) sendEvent(userID string, event MatchEvent) {
-	if s == nil || s.hub == nil {
+	if s == nil || s.hub == nil || isComputerUserID(userID) {
 		return
 	}
 	s.hub.Send(userID, event)
+}
+
+func (s *Service) broadcastMatchEvent(match *MatchState, eventType string, data any) {
+	if match == nil {
+		return
+	}
+	for _, player := range match.Players {
+		s.sendEvent(player.UserID, MatchEvent{Type: eventType, MatchID: match.ID, EventID: eventID(eventType), TS: time.Now().UTC(), Data: data})
+	}
 }
 
 func (s *Service) matchContainsUser(match *MatchState, userID string) bool {
@@ -434,25 +419,6 @@ func (s *Service) matchContainsUser(match *MatchState, userID string) bool {
 	}
 	for _, player := range match.Players {
 		if player.UserID == userID {
-			return true
-		}
-	}
-	return false
-}
-
-func bothSolved(match *MatchState) bool {
-	if match == nil || len(match.Players) != 2 {
-		return false
-	}
-	return match.Players[0].Solved && match.Players[1].Solved
-}
-
-func computerHumanSolved(match *MatchState) bool {
-	if !isComputerMatch(match) {
-		return false
-	}
-	for _, player := range match.Players {
-		if !player.IsComputer && player.Solved {
 			return true
 		}
 	}
@@ -500,217 +466,74 @@ func computerRatingFor(userRating int) int {
 	return clamp(userRating, 900, 2400)
 }
 
+func isValidOption(options []QuestionOption, selectedOptionID string) bool {
+	for _, option := range options {
+		if strings.EqualFold(option.ID, selectedOptionID) {
+			return true
+		}
+	}
+	return false
+}
+
 func snapshotMatch(match *MatchState) *MatchSnapshot {
 	if match == nil {
 		return nil
 	}
+	current := match.currentRound()
+	var currentCopy *MatchRound
+	if current != nil {
+		copy := *current
+		currentCopy = &copy
+	}
+	players := append([]PlayerSummary(nil), match.Players...)
+	rounds := append([]MatchRound(nil), match.Rounds...)
+	answers := append([]Answer(nil), match.Answers...)
+	scores := match.scores()
 	snapshot := &MatchSnapshot{
 		Match:        *match,
 		Challenge:    match.Challenge,
-		Players:      match.Players,
-		Submissions:  match.Submissions,
+		Players:      players,
+		Rounds:       rounds,
+		CurrentRound: currentCopy,
+		Answers:      answers,
+		Scores:       scores,
 		SecondsLeft:  match.SecondsRemaining,
 		Phase:        match.Phase,
-		VisibleScore: latestVisibleScore(match.Submissions),
-		HiddenScore:  latestHiddenScore(match.Submissions),
+		VisibleScore: totalScore(players),
+		HiddenScore:  len(match.Rounds),
 	}
-	snapshot.Match.Submissions = match.Submissions
+	snapshot.Match.Players = players
+	snapshot.Match.Rounds = rounds
+	snapshot.Match.Answers = answers
 	return snapshot
 }
 
-func latestVisibleScore(submissions []Submission) int {
-	if len(submissions) == 0 {
-		return 0
+func totalScore(players []PlayerSummary) int {
+	total := 0
+	for _, player := range players {
+		total += player.Score
 	}
-	latest := submissions[len(submissions)-1]
-	if latest.VisibleTotal <= 0 {
-		return 0
-	}
-	return int(math.Round(float64(latest.VisiblePassed) * 100 / float64(latest.VisibleTotal)))
-}
-
-func latestHiddenScore(submissions []Submission) int {
-	if len(submissions) == 0 {
-		return 0
-	}
-	latest := submissions[len(submissions)-1]
-	if latest.HiddenTotal <= 0 {
-		return 0
-	}
-	return int(math.Round(float64(latest.HiddenPassed) * 100 / float64(latest.HiddenTotal)))
-}
-
-type evaluationResult struct {
-	verdict       string
-	visiblePassed int
-	visibleTotal  int
-	hiddenPassed  int
-	hiddenTotal   int
-	fixedCount    int
-	solved        bool
-	compileMs     int
-	runMs         int
-}
-
-func evaluateSubmission(challenge Challenge, sourceCode string) evaluationResult {
-	normalized := normalizeSourceForEvaluation(sourceCode)
-	visibleTotal := len(challenge.VisibleTests)
-	hiddenTotal := len(challenge.ExpectedFixes)
-	visiblePassed := 0
-	hiddenPassed := 0
-	fixedCount := 0
-	compactSource := compactCode(normalized)
-	for _, fix := range challenge.ExpectedFixes {
-		normalizedFix := strings.ToLower(strings.TrimSpace(fix))
-		if strings.Contains(normalized, normalizedFix) || strings.Contains(compactSource, compactCode(normalizedFix)) {
-			fixedCount++
-			hiddenPassed++
-		}
-	}
-	for _, test := range challenge.VisibleTests {
-		if strings.Contains(normalized, strings.ToLower(strings.TrimSpace(test.Name))) || strings.Contains(normalized, strings.ToLower(strings.TrimSpace(test.Expected))) {
-			visiblePassed++
-		}
-	}
-	if hiddenPassed == hiddenTotal && hiddenTotal > 0 {
-		visiblePassed = visibleTotal
-	}
-	solved := hiddenTotal > 0 && hiddenPassed == hiddenTotal
-	verdict := "wrong_answer"
-	if solved {
-		verdict = "accepted"
-	}
-	return evaluationResult{
-		verdict:       verdict,
-		visiblePassed: visiblePassed,
-		visibleTotal:  visibleTotal,
-		hiddenPassed:  hiddenPassed,
-		hiddenTotal:   hiddenTotal,
-		fixedCount:    fixedCount,
-		solved:        solved,
-		compileMs:     45 + len(sourceCode)%35,
-		runMs:         12 + len(sourceCode)%18,
-	}
-}
-
-func normalizeSourceForEvaluation(sourceCode string) string {
-	sourceCode = strings.ReplaceAll(sourceCode, "\r\n", "\n")
-	var builder strings.Builder
-	inLineComment := false
-	inBlockComment := false
-	inString := false
-	inRune := false
-	escaped := false
-
-	for index := 0; index < len(sourceCode); index++ {
-		current := sourceCode[index]
-		next := byte(0)
-		if index+1 < len(sourceCode) {
-			next = sourceCode[index+1]
-		}
-
-		if inLineComment {
-			if current == '\n' {
-				inLineComment = false
-				builder.WriteByte('\n')
-			}
-			continue
-		}
-		if inBlockComment {
-			if current == '*' && next == '/' {
-				inBlockComment = false
-				index++
-			}
-			continue
-		}
-		if inString {
-			if escaped {
-				escaped = false
-				continue
-			}
-			if current == '\\' {
-				escaped = true
-				continue
-			}
-			if current == '"' {
-				inString = false
-			}
-			continue
-		}
-		if inRune {
-			if escaped {
-				escaped = false
-				continue
-			}
-			if current == '\\' {
-				escaped = true
-				continue
-			}
-			if current == '\'' {
-				inRune = false
-			}
-			continue
-		}
-		if current == '/' && next == '/' {
-			inLineComment = true
-			index++
-			continue
-		}
-		if current == '/' && next == '*' {
-			inBlockComment = true
-			index++
-			continue
-		}
-		if current == '"' {
-			inString = true
-			continue
-		}
-		if current == '\'' {
-			inRune = true
-			continue
-		}
-		builder.WriteByte(current)
-	}
-
-	return strings.ToLower(builder.String())
-}
-
-func compactCode(value string) string {
-	var builder strings.Builder
-	for _, char := range value {
-		if char == ' ' || char == '\n' || char == '\t' || char == '\r' {
-			continue
-		}
-		builder.WriteRune(char)
-	}
-	return builder.String()
+	return total
 }
 
 func determineOutcome(match MatchState) (*string, string, []ratingRow) {
 	seasonID := currentSeasonID(time.Now().UTC())
-	playerOneSolved := match.Players[0].Solved
-	playerTwoSolved := match.Players[1].Solved
+	scores := match.scores()
 	var winner *string
-	reason := "timer_expired"
-	if playerOneSolved && !playerTwoSolved {
-		winner = &match.Players[0].UserID
-		reason = "all_bugs_fixed"
-	} else if playerTwoSolved && !playerOneSolved {
-		winner = &match.Players[1].UserID
-		reason = "all_bugs_fixed"
-	} else if playerOneSolved && playerTwoSolved {
-		if match.Players[0].SolvedAt != nil && match.Players[1].SolvedAt != nil {
-			if !match.Players[1].SolvedAt.Before(*match.Players[0].SolvedAt) {
-				winner = &match.Players[0].UserID
-			} else {
-				winner = &match.Players[1].UserID
-			}
-		}
-		reason = "race_condition"
-	} else if isComputerMatch(&match) && match.SecondsRemaining <= 0 {
-		if computer := computerPlayer(&match); computer != nil {
-			winner = &computer.UserID
-			reason = "bot_survived"
+	reason := "points_tied"
+	if len(match.Players) >= 2 {
+		left := match.Players[0]
+		right := match.Players[1]
+		leftScore := scores[left.UserID]
+		rightScore := scores[right.UserID]
+		if leftScore > rightScore {
+			winner = &left.UserID
+			reason = "points_lead"
+		} else if rightScore > leftScore {
+			winner = &right.UserID
+			reason = "points_lead"
+		} else if match.SecondsRemaining <= 0 {
+			reason = "timer_expired"
 		}
 	}
 	rows := make([]ratingRow, 0, 2)
@@ -719,23 +542,23 @@ func determineOutcome(match MatchState) (*string, string, []ratingRow) {
 			continue
 		}
 		opponent := match.Players[1-idx]
-		result := "loss"
-		score := 0.0
+		result := "draw"
+		score := 0.5
 		if winner != nil && *winner == player.UserID {
 			result = "win"
 			score = 1
-		} else if winner == nil && player.Solved {
-			result = "win"
-			score = 0.5
+		} else if winner != nil {
+			result = "loss"
+			score = 0
 		}
 		expected := 1 / (1 + math.Pow(10, float64(opponent.Rating-player.Rating)/400.0))
 		k := 24
-		if match.Players[0].Rating < 10 || match.Players[1].Rating < 10 {
+		if player.Rating < 10 || opponent.Rating < 10 {
 			k = 48
 		}
 		delta := int(math.Round(float64(k) * (score - expected)))
-		if result == "win" && match.SecondsRemaining > 0 {
-			delta += clamp(match.SecondsRemaining/15, 0, 12)
+		if result == "win" {
+			delta += clamp(scores[player.UserID]-scores[opponent.UserID], 0, 5)
 		}
 		ratingAfter := player.Rating + delta
 		rows = append(rows, ratingRow{

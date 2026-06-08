@@ -2,8 +2,6 @@ package debugduel
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +16,11 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
+var (
+	ErrDuplicateAnswer = errors.New("question already answered by this player")
+	ErrRoundClosed     = errors.New("question is already closed")
+)
+
 type Repository struct {
 	pool  *pgxpool.Pool
 	redis *redis.Client
@@ -27,30 +30,37 @@ func NewRepository(pool *pgxpool.Pool, redisClient *redis.Client) *Repository {
 	return &Repository{pool: pool, redis: redisClient}
 }
 
+const challengeSelectColumns = `
+	id::text,
+	slug,
+	title,
+	statement,
+	buggy_code,
+	language,
+	difficulty,
+	tags,
+	question_kind,
+	options,
+	correct_option_id,
+	explanation,
+	visible_tests,
+	expected_fixes,
+	hidden_bugs,
+	status,
+	time_limit_ms,
+	created_at,
+	updated_at
+`
+
 func (r *Repository) ListChallenges(ctx context.Context) ([]Challenge, error) {
 	rows, err := r.pool.Query(ctx, `
-		SELECT
-			id::text,
-			slug,
-			title,
-			statement,
-			buggy_code,
-			language,
-			difficulty,
-			tags,
-			visible_tests,
-			expected_fixes,
-			hidden_bugs,
-			status,
-			time_limit_ms,
-			created_at,
-			updated_at
+		SELECT `+challengeSelectColumns+`
 		FROM debug_challenges
 		WHERE status = 'published'
 		ORDER BY difficulty ASC, created_at ASC
 	`)
 	if err != nil {
-		return nil, fmt.Errorf("list debug challenges: %w", err)
+		return nil, fmt.Errorf("list debug questions: %w", err)
 	}
 	defer rows.Close()
 
@@ -60,76 +70,45 @@ func (r *Repository) ListChallenges(ctx context.Context) ([]Challenge, error) {
 		if err != nil {
 			return nil, err
 		}
-		challenges = append(challenges, challenge)
+		challenges = append(challenges, sanitizeChallengeForClient(challenge))
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate debug challenges: %w", err)
+		return nil, fmt.Errorf("iterate debug questions: %w", err)
 	}
 	return challenges, nil
 }
 
-func (r *Repository) GetChallengeByID(ctx context.Context, challengeID string) (*Challenge, error) {
-	row := r.pool.QueryRow(ctx, `
-		SELECT
-			id::text,
-			slug,
-			title,
-			statement,
-			buggy_code,
-			language,
-			difficulty,
-			tags,
-			visible_tests,
-			expected_fixes,
-			hidden_bugs,
-			status,
-			time_limit_ms,
-			created_at,
-			updated_at
-		FROM debug_challenges
-		WHERE id = $1
-	`, challengeID)
-	challenge, err := scanChallenge(row)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("get debug challenge: %w", err)
+func (r *Repository) PickQuestionSetForRating(ctx context.Context, rating int, count int) ([]Challenge, error) {
+	if count <= 0 {
+		count = 10
 	}
-	return &challenge, nil
-}
-
-func (r *Repository) PickChallengeForRating(ctx context.Context, rating int) (*Challenge, error) {
-	row := r.pool.QueryRow(ctx, `
-		SELECT
-			id::text,
-			slug,
-			title,
-			statement,
-			buggy_code,
-			language,
-			difficulty,
-			tags,
-			visible_tests,
-			expected_fixes,
-			hidden_bugs,
-			status,
-			time_limit_ms,
-			created_at,
-			updated_at
+	rows, err := r.pool.Query(ctx, `
+		SELECT `+challengeSelectColumns+`
 		FROM debug_challenges
 		WHERE status = 'published'
-		ORDER BY ABS(difficulty - $1), created_at ASC
-		LIMIT 1
-	`, rating)
-	challenge, err := scanChallenge(row)
+			AND jsonb_array_length(options) >= 2
+			AND correct_option_id IS NOT NULL
+			AND correct_option_id <> ''
+		ORDER BY ABS(difficulty - $1), md5(slug || $2), created_at ASC
+		LIMIT $3
+	`, rating, currentSeasonID(time.Now().UTC()), count)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("pick debug challenge: %w", err)
+		return nil, fmt.Errorf("pick debug question set: %w", err)
 	}
-	return &challenge, nil
+	defer rows.Close()
+
+	questions := make([]Challenge, 0, count)
+	for rows.Next() {
+		question, err := scanChallenge(rows)
+		if err != nil {
+			return nil, err
+		}
+		questions = append(questions, question)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate debug question set: %w", err)
+	}
+	return questions, nil
 }
 
 func (r *Repository) GetLatestRating(ctx context.Context, userID string) (int, bool, error) {
@@ -149,14 +128,6 @@ func (r *Repository) GetLatestRating(ctx context.Context, userID string) (int, b
 		return 0, false, fmt.Errorf("get latest debug rating: %w", err)
 	}
 	return rating, provisional, nil
-}
-
-func (r *Repository) CountRatings(ctx context.Context, userID string) (int, error) {
-	var count int
-	if err := r.pool.QueryRow(ctx, `SELECT count(*) FROM debug_ratings WHERE user_id = $1`, userID).Scan(&count); err != nil {
-		return 0, fmt.Errorf("count debug ratings: %w", err)
-	}
-	return count, nil
 }
 
 func (r *Repository) EnsureComputerUser(ctx context.Context, userID string) error {
@@ -232,7 +203,7 @@ func (r *Repository) ListLeaderboard(ctx context.Context, seasonID string, limit
 
 func (r *Repository) GetActiveQueueState(ctx context.Context, userID string) (*QueueState, error) {
 	row := r.pool.QueryRow(ctx, `
-		SELECT id::text, user_id::text, status, rating, rating_bucket, language, enqueued_at, expires_at, matched_match_id::text
+		SELECT id::text, user_id::text, status, rating, rating_bucket, language, enqueued_at, expires_at, COALESCE(matched_match_id::text, '')
 		FROM matchmaking_queue
 		WHERE user_id = $1 AND status IN ('queued', 'matched')
 		ORDER BY created_at DESC
@@ -284,9 +255,9 @@ func (r *Repository) UpsertQueueState(ctx context.Context, userID string, rating
 			expires_at,
 			matched_match_id
 		)
-			VALUES ($1, $2, $3, $4, CASE WHEN $6 = '' THEN 'queued' ELSE 'matched' END, now(), $5, NULLIF($6, '')::uuid)
+		VALUES ($1, $2, $3, $4, CASE WHEN $6 = '' THEN 'queued' ELSE 'matched' END, now(), $5, NULLIF($6, '')::uuid)
 		RETURNING id::text, user_id::text, status, rating, rating_bucket, language, enqueued_at, expires_at, COALESCE(matched_match_id::text, '')
-		`, userID, rating, bucket, language, expiresAt, matchedMatchID).Scan(
+	`, userID, rating, bucket, language, expiresAt, matchedMatchID).Scan(
 		&state.QueueID,
 		&state.UserID,
 		&state.Status,
@@ -384,18 +355,6 @@ func (r *Repository) RemoveQueueEntryFromRedis(ctx context.Context, queueID stri
 	return nil
 }
 
-func (r *Repository) QueueEntryFromRedis(ctx context.Context, queueID string) (*QueueCandidate, error) {
-	return r.getRedisQueueEntry(ctx, queueID)
-}
-
-func (r *Repository) QueueEntryKey(queueID string) string {
-	return r.queueEntryKey(queueID)
-}
-
-func (r *Repository) QueueBucketKey(bucket string) string {
-	return r.queueBucketKey(bucket)
-}
-
 func (r *Repository) FindRedisQueueCandidate(ctx context.Context, bucket string, excludeUserID string, allowedLanguages []string) (*QueueCandidate, error) {
 	if r.redis == nil {
 		return nil, nil
@@ -407,14 +366,8 @@ func (r *Repository) FindRedisQueueCandidate(ctx context.Context, bucket string,
 			return nil, fmt.Errorf("scan debug queue bucket: %w", err)
 		}
 		for _, member := range members {
-			if member == excludeUserID {
-				continue
-			}
 			candidate, err := r.getRedisQueueEntry(ctx, member)
-			if err != nil {
-				continue
-			}
-			if candidate == nil {
+			if err != nil || candidate == nil {
 				continue
 			}
 			if candidate.UserID == excludeUserID {
@@ -481,19 +434,22 @@ func (r *Repository) getRedisQueueEntry(ctx context.Context, queueID string) (*Q
 	}, nil
 }
 
-func (r *Repository) CreateMatch(ctx context.Context, playerOneUserID string, playerTwoUserID string, challenge *Challenge, playerOneRating int, playerTwoRating int, timerSeconds int) (*MatchState, error) {
-	var state MatchState
-	challenge.VisibleTests = normalizeVisibleTests(challenge.VisibleTests)
-	challenge.HiddenBugs = normalizeHiddenBugs(challenge.HiddenBugs)
+func (r *Repository) CreateMatch(ctx context.Context, playerOneUserID string, playerTwoUserID string, questions []Challenge, playerOneRating int, playerTwoRating int, timerSeconds int) (*MatchState, error) {
+	if len(questions) == 0 {
+		return nil, fmt.Errorf("debug duel match needs at least one question")
+	}
 	playerOneUsername, playerTwoUsername := playerOneUserID, playerTwoUserID
-	if row := r.pool.QueryRow(ctx, `SELECT COALESCE(username, id::text) FROM users WHERE id = $1`, playerOneUserID); row != nil {
-		_ = row.Scan(&playerOneUsername)
-	}
-	if row := r.pool.QueryRow(ctx, `SELECT COALESCE(username, id::text) FROM users WHERE id = $1`, playerTwoUserID); row != nil {
-		_ = row.Scan(&playerTwoUsername)
-	}
+	_ = r.pool.QueryRow(ctx, `SELECT COALESCE(username, id::text) FROM users WHERE id = $1`, playerOneUserID).Scan(&playerOneUsername)
+	_ = r.pool.QueryRow(ctx, `SELECT COALESCE(username, id::text) FROM users WHERE id = $1`, playerTwoUserID).Scan(&playerTwoUsername)
 
-	err := r.pool.QueryRow(ctx, `
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("begin create debug match: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	var matchID string
+	err = tx.QueryRow(ctx, `
 		INSERT INTO debug_matches (
 			challenge_id,
 			player_one_user_id,
@@ -503,81 +459,50 @@ func (r *Repository) CreateMatch(ctx context.Context, playerOneUserID string, pl
 			status,
 			phase,
 			timer_seconds,
+			question_count,
 			started_at,
 			countdown_started_at,
 			match_seed
 		)
-		VALUES ($1, $2, $3, $4, $5, 'active', 'countdown', $6, now(), now(), $7)
-		RETURNING id::text, status, phase, timer_seconds, started_at, countdown_started_at, finished_at, winner_user_id::text, finish_reason, created_at, updated_at
-	`, challenge.ID, playerOneUserID, playerTwoUserID, playerOneRating, playerTwoRating, timerSeconds, challenge.Slug).Scan(
-		&state.ID,
-		&state.Status,
-		&state.Phase,
-		&state.TimerSeconds,
-		&state.StartedAt,
-		&state.CountdownStartedAt,
-		&state.FinishedAt,
-		&state.WinnerUserID,
-		&state.FinishReason,
-		&state.CreatedAt,
-		&state.UpdatedAt,
-	)
+		VALUES ($1, $2, $3, $4, $5, 'active', 'active', $6, $7, now(), now(), $8)
+		RETURNING id::text
+	`, questions[0].ID, playerOneUserID, playerTwoUserID, playerOneRating, playerTwoRating, timerSeconds, len(questions), matchSeed(questions)).Scan(&matchID)
 	if err != nil {
 		return nil, fmt.Errorf("create debug match: %w", err)
 	}
-	state.Challenge = *challenge
-	state.Players = []PlayerSummary{
-		{UserID: playerOneUserID, Username: playerOneUsername, Rating: playerOneRating, IsComputer: isComputerUserID(playerOneUserID)},
-		{UserID: playerTwoUserID, Username: playerTwoUsername, Rating: playerTwoRating, IsComputer: isComputerUserID(playerTwoUserID)},
+
+	for index, question := range questions {
+		openedAtExpr := "NULL"
+		if index == 0 {
+			openedAtExpr = "now()"
+		}
+		if _, err := tx.Exec(ctx, fmt.Sprintf(`
+			INSERT INTO debug_match_questions (match_id, question_id, round_no, opened_at)
+			VALUES ($1, $2, $3, %s)
+		`, openedAtExpr), matchID, question.ID, index+1); err != nil {
+			return nil, fmt.Errorf("insert debug match question: %w", err)
+		}
 	}
-	return &state, nil
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("commit debug match: %w", err)
+	}
+
+	state, err := r.GetMatchByID(ctx, matchID)
+	if err != nil {
+		return nil, err
+	}
+	if state != nil {
+		state.Players = []PlayerSummary{
+			{UserID: playerOneUserID, Username: playerOneUsername, Rating: playerOneRating, Score: state.scoreFor(playerOneUserID), IsComputer: isComputerUserID(playerOneUserID)},
+			{UserID: playerTwoUserID, Username: playerTwoUsername, Rating: playerTwoRating, Score: state.scoreFor(playerTwoUserID), IsComputer: isComputerUserID(playerTwoUserID)},
+		}
+	}
+	return state, nil
 }
 
 func (r *Repository) GetMatchByID(ctx context.Context, matchID string) (*MatchState, error) {
-	row := r.pool.QueryRow(ctx, `
-		SELECT
-			m.id::text,
-			m.status,
-			m.phase,
-			m.timer_seconds,
-			m.started_at,
-			m.countdown_started_at,
-			m.finished_at,
-			m.winner_user_id::text,
-			m.finish_reason,
-			m.created_at,
-			m.updated_at,
-			c.id::text,
-			c.slug,
-			c.title,
-			c.statement,
-			c.buggy_code,
-			c.language,
-			c.difficulty,
-			c.tags,
-			c.visible_tests,
-			c.expected_fixes,
-			c.hidden_bugs,
-			c.status,
-			c.time_limit_ms,
-			c.created_at,
-			c.updated_at,
-			u1.id::text,
-			COALESCE(u1.username, u1.id::text),
-			m.player_one_rating_before,
-			COALESCE(m.player_one_solved_at IS NOT NULL, false),
-			m.player_one_solved_at,
-			u2.id::text,
-			COALESCE(u2.username, u2.id::text),
-			m.player_two_rating_before,
-			COALESCE(m.player_two_solved_at IS NOT NULL, false),
-			m.player_two_solved_at
-		FROM debug_matches m
-		INNER JOIN debug_challenges c ON c.id = m.challenge_id
-		LEFT JOIN users u1 ON u1.id = m.player_one_user_id
-		LEFT JOIN users u2 ON u2.id = m.player_two_user_id
-		WHERE m.id = $1
-	`, matchID)
+	row := r.pool.QueryRow(ctx, matchSelectSQL()+` WHERE m.id = $1`, matchID)
 	state, err := scanMatch(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -585,55 +510,14 @@ func (r *Repository) GetMatchByID(ctx context.Context, matchID string) (*MatchSt
 		}
 		return nil, fmt.Errorf("get debug match: %w", err)
 	}
-	if err := r.loadSubmissions(ctx, state); err != nil {
+	if err := r.loadMatchDetails(ctx, state); err != nil {
 		return nil, err
 	}
 	return state, nil
 }
 
 func (r *Repository) GetMatchByUser(ctx context.Context, userID string) (*MatchState, error) {
-	row := r.pool.QueryRow(ctx, `
-		SELECT
-			m.id::text,
-			m.status,
-			m.phase,
-			m.timer_seconds,
-			m.started_at,
-			m.countdown_started_at,
-			m.finished_at,
-			m.winner_user_id::text,
-			m.finish_reason,
-			m.created_at,
-			m.updated_at,
-			c.id::text,
-			c.slug,
-			c.title,
-			c.statement,
-			c.buggy_code,
-			c.language,
-			c.difficulty,
-			c.tags,
-			c.visible_tests,
-			c.expected_fixes,
-			c.hidden_bugs,
-			c.status,
-			c.time_limit_ms,
-			c.created_at,
-			c.updated_at,
-			u1.id::text,
-			COALESCE(u1.username, u1.id::text),
-			m.player_one_rating_before,
-			COALESCE(m.player_one_solved_at IS NOT NULL, false),
-			m.player_one_solved_at,
-			u2.id::text,
-			COALESCE(u2.username, u2.id::text),
-			m.player_two_rating_before,
-			COALESCE(m.player_two_solved_at IS NOT NULL, false),
-			m.player_two_solved_at
-		FROM debug_matches m
-		INNER JOIN debug_challenges c ON c.id = m.challenge_id
-		LEFT JOIN users u1 ON u1.id = m.player_one_user_id
-		LEFT JOIN users u2 ON u2.id = m.player_two_user_id
+	row := r.pool.QueryRow(ctx, matchSelectSQL()+`
 		WHERE m.status = 'active' AND (m.player_one_user_id = $1 OR m.player_two_user_id = $1)
 		ORDER BY m.created_at DESC
 		LIMIT 1
@@ -645,10 +529,61 @@ func (r *Repository) GetMatchByUser(ctx context.Context, userID string) (*MatchS
 		}
 		return nil, fmt.Errorf("get debug match by user: %w", err)
 	}
-	if err := r.loadSubmissions(ctx, state); err != nil {
+	if err := r.loadMatchDetails(ctx, state); err != nil {
 		return nil, err
 	}
 	return state, nil
+}
+
+func matchSelectSQL() string {
+	return `
+		SELECT
+			m.id::text,
+			m.status,
+			m.phase,
+			m.timer_seconds,
+			m.question_count,
+			m.started_at,
+			m.countdown_started_at,
+			m.finished_at,
+			m.winner_user_id::text,
+			m.finish_reason,
+			m.created_at,
+			m.updated_at,
+			c.id::text,
+			c.slug,
+			c.title,
+			c.statement,
+			c.buggy_code,
+			c.language,
+			c.difficulty,
+			c.tags,
+			c.question_kind,
+			c.options,
+			c.correct_option_id,
+			c.explanation,
+			c.visible_tests,
+			c.expected_fixes,
+			c.hidden_bugs,
+			c.status,
+			c.time_limit_ms,
+			c.created_at,
+			c.updated_at,
+			u1.id::text,
+			COALESCE(u1.username, u1.id::text),
+			m.player_one_rating_before,
+			COALESCE(m.player_one_solved_at IS NOT NULL, false),
+			m.player_one_solved_at,
+			u2.id::text,
+			COALESCE(u2.username, u2.id::text),
+			m.player_two_rating_before,
+			COALESCE(m.player_two_solved_at IS NOT NULL, false),
+			m.player_two_solved_at
+		FROM debug_matches m
+		INNER JOIN debug_challenges c ON c.id = m.challenge_id
+		LEFT JOIN users u1 ON u1.id = m.player_one_user_id
+		LEFT JOIN users u2 ON u2.id = m.player_two_user_id
+	`
 }
 
 func (r *Repository) ListExpiredMatches(ctx context.Context, now time.Time) ([]string, error) {
@@ -677,124 +612,259 @@ func (r *Repository) ListExpiredMatches(ctx context.Context, now time.Time) ([]s
 	return ids, nil
 }
 
-func (r *Repository) CreateSubmission(ctx context.Context, submission Submission) (*Submission, error) {
-	var saved Submission
-	err := r.pool.QueryRow(ctx, `
-		INSERT INTO debug_submissions (
-			match_id,
-			challenge_id,
-			user_id,
-			attempt_no,
-			language,
-			source_code,
-			source_hash,
-			verdict,
-			visible_test_result,
-			hidden_test_result,
-			bugs_fixed_count,
-			compile_ms,
-			run_ms,
-			submitted_at
-		)
-		VALUES (
-			$1,
-			$2,
-			$3,
-			(SELECT COALESCE(MAX(attempt_no), 0) + 1 FROM debug_submissions WHERE match_id = $1 AND user_id = $3),
-			$4,
-			$5,
-			$6,
-			$7,
-			$8,
-			$9,
-			$10,
-			$11,
-			$12,
-			now()
-		)
-		RETURNING id::text, attempt_no, submitted_at
-	`, submission.MatchID, submission.ChallengeID, submission.UserID, submission.Language, submission.SourceCode, submission.SourceHash, submission.Verdict, mustJSON(map[string]any{"passed": submission.VisiblePassed, "total": submission.VisibleTotal}), mustJSON(map[string]any{"passed": submission.HiddenPassed, "total": submission.HiddenTotal}), submission.BugsFixedCount, submission.CompileMs, submission.RunMs).Scan(&saved.ID, &saved.AttemptNo, &saved.SubmittedAt)
-	if err != nil {
-		return nil, fmt.Errorf("create debug submission: %w", err)
+func (r *Repository) RecordAnswer(ctx context.Context, match *MatchState, userID string, questionID string, selectedOptionID string, correct bool) (*Answer, bool, error) {
+	if match == nil {
+		return nil, false, fmt.Errorf("match not found")
 	}
-	saved.MatchID = submission.MatchID
-	saved.ChallengeID = submission.ChallengeID
-	saved.UserID = submission.UserID
-	saved.Language = submission.Language
-	saved.Verdict = submission.Verdict
-	saved.SourceHash = submission.SourceHash
-	saved.VisiblePassed = submission.VisiblePassed
-	saved.VisibleTotal = submission.VisibleTotal
-	saved.HiddenPassed = submission.HiddenPassed
-	saved.HiddenTotal = submission.HiddenTotal
-	saved.BugsFixedCount = submission.BugsFixedCount
-	saved.CompileMs = submission.CompileMs
-	saved.RunMs = submission.RunMs
-	return &saved, nil
+	round := match.currentRound()
+	if round == nil || round.QuestionID != questionID {
+		return nil, false, fmt.Errorf("question is not active")
+	}
+
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, false, fmt.Errorf("begin record debug answer: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	var existingWinner *string
+	var openedAt *time.Time
+	var closedAt *time.Time
+	if err := tx.QueryRow(ctx, `
+		SELECT winner_user_id::text, opened_at, closed_at
+		FROM debug_match_questions
+		WHERE match_id = $1 AND question_id = $2
+		FOR UPDATE
+	`, match.ID, questionID).Scan(&existingWinner, &openedAt, &closedAt); err != nil {
+		return nil, false, fmt.Errorf("lock debug round: %w", err)
+	}
+	if existingWinner != nil || closedAt != nil {
+		return nil, false, ErrRoundClosed
+	}
+
+	var duplicateCount int
+	if err := tx.QueryRow(ctx, `
+		SELECT count(*)
+		FROM debug_answers
+		WHERE match_id = $1 AND question_id = $2 AND user_id = $3
+	`, match.ID, questionID, userID).Scan(&duplicateCount); err != nil {
+		return nil, false, fmt.Errorf("check duplicate debug answer: %w", err)
+	}
+	if duplicateCount > 0 {
+		return nil, false, ErrDuplicateAnswer
+	}
+
+	points := 0
+	roundClosed := false
+	if correct {
+		points = 1
+		roundClosed = true
+		if _, err := tx.Exec(ctx, `
+			UPDATE debug_match_questions
+			SET winner_user_id = $3, opened_at = COALESCE(opened_at, now()), closed_at = now()
+			WHERE match_id = $1 AND question_id = $2 AND winner_user_id IS NULL AND closed_at IS NULL
+		`, match.ID, questionID, userID); err != nil {
+			return nil, false, fmt.Errorf("close won debug round: %w", err)
+		}
+	}
+
+	var answer Answer
+	err = tx.QueryRow(ctx, `
+		INSERT INTO debug_answers (
+			match_id,
+			question_id,
+			round_no,
+			user_id,
+			selected_option_id,
+			correct,
+			points_awarded,
+			response_ms,
+			answered_at
+		)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now())
+		RETURNING id::text, match_id::text, question_id::text, round_no, user_id::text, selected_option_id, correct, points_awarded, response_ms, answered_at
+	`, match.ID, questionID, round.RoundNo, userID, strings.ToUpper(strings.TrimSpace(selectedOptionID)), correct, points, responseMs(openedAt)).Scan(
+		&answer.ID,
+		&answer.MatchID,
+		&answer.QuestionID,
+		&answer.RoundNo,
+		&answer.UserID,
+		&answer.SelectedOptionID,
+		&answer.Correct,
+		&answer.PointsAwarded,
+		&answer.ResponseMs,
+		&answer.AnsweredAt,
+	)
+	if err != nil {
+		return nil, false, fmt.Errorf("insert debug answer: %w", err)
+	}
+
+	if !roundClosed {
+		var answerCount int
+		if err := tx.QueryRow(ctx, `
+			SELECT count(DISTINCT user_id)
+			FROM debug_answers
+			WHERE match_id = $1 AND question_id = $2
+		`, match.ID, questionID).Scan(&answerCount); err != nil {
+			return nil, false, fmt.Errorf("count debug round answers: %w", err)
+		}
+		if answerCount >= len(match.Players) {
+			roundClosed = true
+			if _, err := tx.Exec(ctx, `
+				UPDATE debug_match_questions
+				SET opened_at = COALESCE(opened_at, now()), closed_at = now()
+				WHERE match_id = $1 AND question_id = $2 AND closed_at IS NULL
+			`, match.ID, questionID); err != nil {
+				return nil, false, fmt.Errorf("close exhausted debug round: %w", err)
+			}
+		}
+	}
+
+	if roundClosed {
+		if err := openNextRound(ctx, tx, match.ID, round.RoundNo+1); err != nil {
+			return nil, false, err
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, false, fmt.Errorf("commit debug answer: %w", err)
+	}
+	return &answer, roundClosed, nil
 }
 
-func (r *Repository) loadSubmissions(ctx context.Context, state *MatchState) error {
-	if state == nil {
-		return nil
-	}
-
-	rows, err := r.pool.Query(ctx, `
-		SELECT
-			id::text,
-			match_id::text,
-			challenge_id::text,
-			user_id::text,
-			attempt_no,
-			language,
-			source_hash,
-			verdict,
-			visible_test_result,
-			hidden_test_result,
-			bugs_fixed_count,
-			compile_ms,
-			run_ms,
-			submitted_at
-		FROM debug_submissions
+func openNextRound(ctx context.Context, tx pgx.Tx, matchID string, nextRoundNo int) error {
+	_, err := tx.Exec(ctx, `
+		UPDATE debug_match_questions
+		SET opened_at = COALESCE(opened_at, now())
 		WHERE match_id = $1
-		ORDER BY submitted_at ASC
-	`, state.ID)
+			AND round_no = $2
+			AND opened_at IS NULL
+			AND closed_at IS NULL
+	`, matchID, nextRoundNo)
 	if err != nil {
-		return fmt.Errorf("load debug submissions: %w", err)
-	}
-	defer rows.Close()
-
-	state.Submissions = []Submission{}
-	for rows.Next() {
-		submission, err := scanSubmission(rows)
-		if err != nil {
-			return err
-		}
-		state.Submissions = append(state.Submissions, submission)
-	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("iterate debug submissions: %w", err)
+		return fmt.Errorf("open next debug round: %w", err)
 	}
 	return nil
 }
 
-func (r *Repository) UpdateMatchProgress(ctx context.Context, matchID string, userID string, solved bool) error {
-	var playerOneID string
-	var playerTwoID string
-	if err := r.pool.QueryRow(ctx, `SELECT player_one_user_id::text, player_two_user_id::text FROM debug_matches WHERE id = $1`, matchID).Scan(&playerOneID, &playerTwoID); err != nil {
-		return fmt.Errorf("load debug match owner columns: %w", err)
+func responseMs(openedAt *time.Time) int {
+	if openedAt == nil {
+		return 0
 	}
+	ms := int(time.Since(*openedAt).Milliseconds())
+	if ms < 0 {
+		return 0
+	}
+	return ms
+}
 
-	column := ""
-	switch userID {
-	case playerOneID:
-		column = "player_one_solved_at"
-	case playerTwoID:
-		column = "player_two_solved_at"
-	default:
-		return fmt.Errorf("user is not part of debug match")
+func (r *Repository) loadMatchDetails(ctx context.Context, state *MatchState) error {
+	if state == nil {
+		return nil
 	}
-	if _, err := r.pool.Exec(ctx, fmt.Sprintf(`UPDATE debug_matches SET %s = CASE WHEN $2 THEN COALESCE(%s, now()) ELSE NULL END, updated_at = now() WHERE id = $1`, column, column), matchID, solved); err != nil {
-		return fmt.Errorf("update debug match progress: %w", err)
+	if err := r.loadRounds(ctx, state); err != nil {
+		return err
+	}
+	if err := r.loadAnswers(ctx, state); err != nil {
+		return err
+	}
+	state.applyScores()
+	state.QuestionCount = len(state.Rounds)
+	if current := state.currentRound(); current != nil {
+		state.CurrentRoundNo = current.RoundNo
+		state.Challenge = current.Question
+	} else if len(state.Rounds) > 0 {
+		state.CurrentRoundNo = len(state.Rounds) + 1
+		state.Challenge = state.Rounds[len(state.Rounds)-1].Question
+	}
+	return nil
+}
+
+func (r *Repository) loadRounds(ctx context.Context, state *MatchState) error {
+	rows, err := r.pool.Query(ctx, `
+		SELECT
+			mq.match_id::text,
+			mq.question_id::text,
+			mq.round_no,
+			mq.winner_user_id::text,
+			mq.opened_at,
+			mq.closed_at,
+			mq.created_at,
+			c.id::text,
+			c.slug,
+			c.title,
+			c.statement,
+			c.buggy_code,
+			c.language,
+			c.difficulty,
+			c.tags,
+			c.question_kind,
+			c.options,
+			c.correct_option_id,
+			c.explanation,
+			c.visible_tests,
+			c.expected_fixes,
+			c.hidden_bugs,
+			c.status,
+			c.time_limit_ms,
+			c.created_at,
+			c.updated_at
+		FROM debug_match_questions mq
+		INNER JOIN debug_challenges c ON c.id = mq.question_id
+		WHERE mq.match_id = $1
+		ORDER BY mq.round_no ASC
+	`, state.ID)
+	if err != nil {
+		return fmt.Errorf("load debug rounds: %w", err)
+	}
+	defer rows.Close()
+
+	state.Rounds = []MatchRound{}
+	for rows.Next() {
+		round, err := scanRound(rows)
+		if err != nil {
+			return err
+		}
+		state.Rounds = append(state.Rounds, round)
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate debug rounds: %w", err)
+	}
+	return nil
+}
+
+func (r *Repository) loadAnswers(ctx context.Context, state *MatchState) error {
+	rows, err := r.pool.Query(ctx, `
+		SELECT
+			id::text,
+			match_id::text,
+			question_id::text,
+			round_no,
+			user_id::text,
+			selected_option_id,
+			correct,
+			points_awarded,
+			response_ms,
+			answered_at
+		FROM debug_answers
+		WHERE match_id = $1
+		ORDER BY round_no ASC, answered_at ASC
+	`, state.ID)
+	if err != nil {
+		return fmt.Errorf("load debug answers: %w", err)
+	}
+	defer rows.Close()
+
+	state.Answers = []Answer{}
+	for rows.Next() {
+		answer, err := scanAnswer(rows)
+		if err != nil {
+			return err
+		}
+		state.Answers = append(state.Answers, answer)
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("iterate debug answers: %w", err)
 	}
 	return nil
 }
@@ -834,6 +904,7 @@ func (r *Repository) InsertRatingRows(ctx context.Context, rows []ratingRow) err
 				win_streak_after
 			)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+			ON CONFLICT (match_id, user_id) DO NOTHING
 		`, row.UserID, row.MatchID, row.SeasonID, row.RatingBefore, row.RatingAfter, row.RatingDelta, row.KFactor, row.Result, row.Provisional, row.WinStreakAfter); err != nil {
 			return fmt.Errorf("insert debug rating row: %w", err)
 		}
@@ -860,9 +931,12 @@ type ratingRow struct {
 func scanChallenge(row interface{ Scan(dest ...any) error }) (Challenge, error) {
 	var challenge Challenge
 	var tags []string
+	var optionsBytes []byte
 	var visibleTestsBytes []byte
 	var expectedFixesBytes []byte
 	var hiddenBugsBytes []byte
+	var correctOptionID *string
+	var explanation *string
 	if err := row.Scan(
 		&challenge.ID,
 		&challenge.Slug,
@@ -872,6 +946,10 @@ func scanChallenge(row interface{ Scan(dest ...any) error }) (Challenge, error) 
 		&challenge.Language,
 		&challenge.Difficulty,
 		&tags,
+		&challenge.QuestionKind,
+		&optionsBytes,
+		&correctOptionID,
+		&explanation,
 		&visibleTestsBytes,
 		&expectedFixesBytes,
 		&hiddenBugsBytes,
@@ -883,14 +961,19 @@ func scanChallenge(row interface{ Scan(dest ...any) error }) (Challenge, error) 
 		return Challenge{}, err
 	}
 	challenge.Tags = tags
+	challenge.CorrectOptionID = derefString(correctOptionID)
+	challenge.Explanation = derefString(explanation)
+	if err := json.Unmarshal(optionsBytes, &challenge.Options); err != nil {
+		return Challenge{}, fmt.Errorf("decode options for debug question %s: %w", challenge.ID, err)
+	}
 	if err := json.Unmarshal(visibleTestsBytes, &challenge.VisibleTests); err != nil {
-		return Challenge{}, fmt.Errorf("decode visible tests for challenge %s: %w", challenge.ID, err)
+		return Challenge{}, fmt.Errorf("decode visible tests for debug question %s: %w", challenge.ID, err)
 	}
 	if err := json.Unmarshal(expectedFixesBytes, &challenge.ExpectedFixes); err != nil {
-		return Challenge{}, fmt.Errorf("decode expected fixes for challenge %s: %w", challenge.ID, err)
+		return Challenge{}, fmt.Errorf("decode expected fixes for debug question %s: %w", challenge.ID, err)
 	}
 	if err := json.Unmarshal(hiddenBugsBytes, &challenge.HiddenBugs); err != nil {
-		return Challenge{}, fmt.Errorf("decode hidden bugs for challenge %s: %w", challenge.ID, err)
+		return Challenge{}, fmt.Errorf("decode hidden bugs for debug question %s: %w", challenge.ID, err)
 	}
 	return challenge, nil
 }
@@ -898,9 +981,12 @@ func scanChallenge(row interface{ Scan(dest ...any) error }) (Challenge, error) 
 func scanMatch(row interface{ Scan(dest ...any) error }) (*MatchState, error) {
 	var state MatchState
 	var challengeTags []string
+	var optionsBytes []byte
 	var visibleTestsBytes []byte
 	var expectedFixesBytes []byte
 	var hiddenBugsBytes []byte
+	var correctOptionID *string
+	var explanation *string
 	var playerOneSolved bool
 	var playerTwoSolved bool
 	var playerOneID string
@@ -916,6 +1002,7 @@ func scanMatch(row interface{ Scan(dest ...any) error }) (*MatchState, error) {
 		&state.Status,
 		&state.Phase,
 		&state.TimerSeconds,
+		&state.QuestionCount,
 		&state.StartedAt,
 		&state.CountdownStartedAt,
 		&state.FinishedAt,
@@ -931,6 +1018,10 @@ func scanMatch(row interface{ Scan(dest ...any) error }) (*MatchState, error) {
 		&state.Challenge.Language,
 		&state.Challenge.Difficulty,
 		&challengeTags,
+		&state.Challenge.QuestionKind,
+		&optionsBytes,
+		&correctOptionID,
+		&explanation,
 		&visibleTestsBytes,
 		&expectedFixesBytes,
 		&hiddenBugsBytes,
@@ -952,6 +1043,11 @@ func scanMatch(row interface{ Scan(dest ...any) error }) (*MatchState, error) {
 		return nil, err
 	}
 	state.Challenge.Tags = challengeTags
+	state.Challenge.CorrectOptionID = derefString(correctOptionID)
+	state.Challenge.Explanation = derefString(explanation)
+	if err := json.Unmarshal(optionsBytes, &state.Challenge.Options); err != nil {
+		return nil, fmt.Errorf("decode match options: %w", err)
+	}
 	if err := json.Unmarshal(visibleTestsBytes, &state.Challenge.VisibleTests); err != nil {
 		return nil, fmt.Errorf("decode match visible tests: %w", err)
 	}
@@ -969,77 +1065,116 @@ func scanMatch(row interface{ Scan(dest ...any) error }) (*MatchState, error) {
 	return &state, nil
 }
 
-type scorePayload struct {
-	Passed int `json:"passed"`
-	Total  int `json:"total"`
+func scanRound(row interface{ Scan(dest ...any) error }) (MatchRound, error) {
+	var round MatchRound
+	challenge, err := scanChallenge(roundScanAdapter{row: row, prefix: []any{
+		&round.MatchID,
+		&round.QuestionID,
+		&round.RoundNo,
+		&round.WinnerUserID,
+		&round.OpenedAt,
+		&round.ClosedAt,
+		&round.CreatedAt,
+	}})
+	if err != nil {
+		return MatchRound{}, fmt.Errorf("scan debug round: %w", err)
+	}
+	round.Question = challenge
+	return round, nil
 }
 
-func scanSubmission(row interface{ Scan(dest ...any) error }) (Submission, error) {
-	var submission Submission
-	var visibleBytes []byte
-	var hiddenBytes []byte
+type roundScanAdapter struct {
+	row    interface{ Scan(dest ...any) error }
+	prefix []any
+}
+
+func (a roundScanAdapter) Scan(dest ...any) error {
+	return a.row.Scan(append(a.prefix, dest...)...)
+}
+
+func scanAnswer(row interface{ Scan(dest ...any) error }) (Answer, error) {
+	var answer Answer
 	if err := row.Scan(
-		&submission.ID,
-		&submission.MatchID,
-		&submission.ChallengeID,
-		&submission.UserID,
-		&submission.AttemptNo,
-		&submission.Language,
-		&submission.SourceHash,
-		&submission.Verdict,
-		&visibleBytes,
-		&hiddenBytes,
-		&submission.BugsFixedCount,
-		&submission.CompileMs,
-		&submission.RunMs,
-		&submission.SubmittedAt,
+		&answer.ID,
+		&answer.MatchID,
+		&answer.QuestionID,
+		&answer.RoundNo,
+		&answer.UserID,
+		&answer.SelectedOptionID,
+		&answer.Correct,
+		&answer.PointsAwarded,
+		&answer.ResponseMs,
+		&answer.AnsweredAt,
 	); err != nil {
-		return Submission{}, fmt.Errorf("scan debug submission: %w", err)
+		return Answer{}, fmt.Errorf("scan debug answer: %w", err)
 	}
-
-	var visible scorePayload
-	if err := json.Unmarshal(visibleBytes, &visible); err != nil {
-		return Submission{}, fmt.Errorf("decode visible debug submission score: %w", err)
-	}
-	var hidden scorePayload
-	if err := json.Unmarshal(hiddenBytes, &hidden); err != nil {
-		return Submission{}, fmt.Errorf("decode hidden debug submission score: %w", err)
-	}
-	submission.VisiblePassed = visible.Passed
-	submission.VisibleTotal = visible.Total
-	submission.HiddenPassed = hidden.Passed
-	submission.HiddenTotal = hidden.Total
-	return submission, nil
+	return answer, nil
 }
 
-func secondsRemaining(startedAt *time.Time, timerSeconds int) int {
-	if startedAt == nil || timerSeconds <= 0 {
-		return timerSeconds
+func sanitizeChallengeForClient(challenge Challenge) Challenge {
+	challenge.CorrectOptionID = ""
+	challenge.Explanation = ""
+	challenge.ExpectedFixes = nil
+	challenge.HiddenBugs = nil
+	return challenge
+}
+
+func (m *MatchState) currentRound() *MatchRound {
+	if m == nil {
+		return nil
 	}
-	remaining := timerSeconds - int(time.Since(*startedAt).Seconds())
-	if remaining < 0 {
+	for index := range m.Rounds {
+		if m.Rounds[index].OpenedAt != nil && m.Rounds[index].ClosedAt == nil {
+			return &m.Rounds[index]
+		}
+	}
+	return nil
+}
+
+func (m *MatchState) applyScores() {
+	if m == nil {
+		return
+	}
+	scores := m.scores()
+	for index := range m.Players {
+		m.Players[index].Score = scores[m.Players[index].UserID]
+	}
+}
+
+func (m *MatchState) scores() map[string]int {
+	scores := map[string]int{}
+	if m == nil {
+		return scores
+	}
+	for _, player := range m.Players {
+		scores[player.UserID] = 0
+	}
+	for _, answer := range m.Answers {
+		scores[answer.UserID] += answer.PointsAwarded
+	}
+	return scores
+}
+
+func (m *MatchState) scoreFor(userID string) int {
+	if m == nil {
 		return 0
 	}
-	return remaining
+	return m.scores()[userID]
 }
 
-func normalizeVisibleTests(tests []VisibleTest) []VisibleTest {
-	if len(tests) == 0 {
-		return nil
+func derefString(value *string) string {
+	if value == nil {
+		return ""
 	}
-	return tests
+	return *value
 }
 
-func normalizeHiddenBugs(bugs []HiddenBug) []HiddenBug {
-	if len(bugs) == 0 {
-		return nil
+func matchSeed(questions []Challenge) string {
+	slugs := make([]string, 0, len(questions))
+	for _, question := range questions {
+		slugs = append(slugs, question.Slug)
 	}
-	return bugs
-}
-
-func mustJSON(value any) []byte {
-	data, _ := json.Marshal(value)
-	return data
+	return strings.Join(slugs, "|")
 }
 
 func parseInt(value string) (int, bool) {
@@ -1077,11 +1212,10 @@ func allowedNeighborBuckets(bucket string) []string {
 	if end, ok := parseInt(parts[1]); ok {
 		width = end - start + 1
 	}
-	neighbors := []string{
+	return []string{
 		fmt.Sprintf("%d-%d", start-width, start-1),
 		fmt.Sprintf("%d-%d", start+width, start+(2*width)-1),
 	}
-	return neighbors
 }
 
 func containsString(values []string, target string) bool {
@@ -1101,11 +1235,6 @@ func currentSeasonID(now time.Time) string {
 	return fmt.Sprintf("%d-%s", now.Year(), season)
 }
 
-func sourceHash(source string) string {
-	hash := sha256.Sum256([]byte(source))
-	return "sha256:" + hex.EncodeToString(hash[:])
-}
-
 func clamp(value, minValue, maxValue int) int {
 	return int(math.Max(float64(minValue), math.Min(float64(maxValue), float64(value))))
 }
@@ -1117,4 +1246,15 @@ func sortByBestScore(entries []LeaderboardEntry) {
 		}
 		return entries[i].Rating > entries[j].Rating
 	})
+}
+
+func secondsRemaining(startedAt *time.Time, timerSeconds int) int {
+	if startedAt == nil || timerSeconds <= 0 {
+		return timerSeconds
+	}
+	remaining := timerSeconds - int(time.Since(*startedAt).Seconds())
+	if remaining < 0 {
+		return 0
+	}
+	return remaining
 }
