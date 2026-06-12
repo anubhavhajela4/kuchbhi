@@ -332,6 +332,10 @@ func buildPlatformAnalysis(rows []platformAnalysisData, ratings map[string]Platf
 		signal := ratings[row.Platform]
 		currentRating := firstIntPointer(signal.CurrentRating, row.ContestRanking.CurrentRating)
 		maxRating := firstIntPointer(signal.MaxRating, row.ContestRanking.MaxRating)
+		contestCount := signal.ContestCount
+		if contestCount == 0 {
+			contestCount = row.ContestRanking.ContestCount
+		}
 		lastSyncedAt := formatOptionalTime(row.LastSyncedAt)
 
 		result = append(result, PlatformAnalysis{
@@ -341,6 +345,9 @@ func buildPlatformAnalysis(rows []platformAnalysisData, ratings map[string]Platf
 			DataConfidence:          row.DataConfidence,
 			LastSyncedAt:            lastSyncedAt,
 			TotalSolved:             row.TotalSolved,
+			TotalAccepted:           row.TotalAccepted,
+			TotalSubmissions:        row.TotalSubmissions,
+			CareerActiveDays:        row.CareerActiveDays,
 			EasySolved:              row.EasySolved,
 			MediumSolved:            row.MediumSolved,
 			HardSolved:              row.HardSolved,
@@ -355,6 +362,9 @@ func buildPlatformAnalysis(rows []platformAnalysisData, ratings map[string]Platf
 			CurrentRating:           currentRating,
 			MaxRating:               maxRating,
 			RatingChange90:          signal.Change90Days,
+			ContestCount:            contestCount,
+			BestContestRank:         signal.BestContestRank,
+			AverageRecentRank:       signal.AverageRecentRank,
 			AvatarURL:               strings.TrimSpace(row.AvatarURL),
 			TopTopics:               topics,
 			DifficultyMix:           row.DifficultyDistribution,
@@ -802,10 +812,14 @@ func buildPlatformRatingSignals(events []analysisRatingEvent, now time.Time) map
 
 		current := platformEvents[len(platformEvents)-1].NewRating
 		maxRating := current
+		bestRank := 0
 		var first90 *int
 		var last90 *int
 		for _, event := range platformEvents {
 			maxRating = max(maxRating, event.NewRating)
+			if event.Rank > 0 && (bestRank == 0 || event.Rank < bestRank) {
+				bestRank = event.Rank
+			}
 			if !event.RatedAt.Before(cutoff) {
 				if first90 == nil {
 					value := event.NewRating
@@ -819,17 +833,48 @@ func buildPlatformRatingSignals(events []analysisRatingEvent, now time.Time) map
 		if first90 != nil && last90 != nil {
 			change90 = *last90 - *first90
 		}
+		var bestRankPointer *int
+		if bestRank > 0 {
+			value := bestRank
+			bestRankPointer = &value
+		}
+		averageRecentRank := averageRecentContestRank(platformEvents, 20)
 
 		result[platform] = PlatformRatingSignal{
-			Platform:      platform,
-			CurrentRating: &current,
-			MaxRating:     &maxRating,
-			Change90Days:  change90,
-			ContestCount:  len(platformEvents),
+			Platform:          platform,
+			CurrentRating:     &current,
+			MaxRating:         &maxRating,
+			Change90Days:      change90,
+			ContestCount:      len(platformEvents),
+			BestContestRank:   bestRankPointer,
+			AverageRecentRank: averageRecentRank,
 		}
 	}
 
 	return result
+}
+
+func averageRecentContestRank(events []analysisRatingEvent, limit int) *float64 {
+	if limit <= 0 || len(events) == 0 {
+		return nil
+	}
+
+	start := max(0, len(events)-limit)
+	total := 0
+	count := 0
+	for _, event := range events[start:] {
+		if event.Rank <= 0 {
+			continue
+		}
+		total += event.Rank
+		count++
+	}
+	if count == 0 {
+		return nil
+	}
+
+	value := float64(total) / float64(count)
+	return &value
 }
 
 func topTopicScores(topics []analysisTopicStat, limit int) []TopicScore {

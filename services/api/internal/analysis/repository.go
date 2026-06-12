@@ -36,6 +36,9 @@ type platformAnalysisData struct {
 	DataConfidence         string
 	LastSyncedAt           *time.Time
 	TotalSolved            int
+	TotalAccepted          int
+	TotalSubmissions       int
+	CareerActiveDays       int
 	EasySolved             int
 	MediumSolved           int
 	HardSolved             int
@@ -57,11 +60,15 @@ type analysisTopicStat struct {
 type analysisContestRanking struct {
 	CurrentRating *int
 	MaxRating     *int
+	Rank          string
+	MaxRank       string
+	ContestCount  int
 }
 
 type analysisRatingEvent struct {
 	Platform  string
 	NewRating int
+	Rank      int
 	RatedAt   time.Time
 }
 
@@ -91,12 +98,26 @@ func (r *Repository) LoadProfileAnalysisData(ctx context.Context, userID string)
 			COALESCE(stats.avatar_url, ''),
 			COALESCE(stats.topic_stats, '[]'::jsonb),
 			COALESCE(stats.contest_ranking, '{}'::jsonb),
+			COALESCE(submission_stats.total_accepted, 0),
+			COALESCE(submission_stats.total_submissions, 0),
+			COALESCE(submission_stats.career_active_days, 0),
 			COALESCE(activity.difficulty_distribution, '{}'::jsonb),
 			COALESCE(activity.window_30_days, '{}'::jsonb),
 			COALESCE(activity.data_notes, '{}'::text[])
 		FROM connected_profiles profiles
 		LEFT JOIN platform_profile_stats stats
 			ON stats.connected_profile_id = profiles.id
+		LEFT JOIN (
+			SELECT
+				connected_profile_id,
+				count(*) FILTER (WHERE lower(verdict) IN ('accepted', 'ok', 'ac', 'correct answer'))::int AS total_accepted,
+				count(*)::int AS total_submissions,
+				count(DISTINCT (submitted_at AT TIME ZONE 'UTC')::date)::int AS career_active_days
+			FROM submissions
+			WHERE user_id = $1
+			GROUP BY connected_profile_id
+		) submission_stats
+			ON submission_stats.connected_profile_id = profiles.id
 		LEFT JOIN platform_activity_summaries activity
 			ON activity.connected_profile_id = profiles.id
 		WHERE profiles.user_id = $1
@@ -132,6 +153,9 @@ func (r *Repository) LoadProfileAnalysisData(ctx context.Context, userID string)
 			&item.AvatarURL,
 			&topicStatsBytes,
 			&contestRankingBytes,
+			&item.TotalAccepted,
+			&item.TotalSubmissions,
+			&item.CareerActiveDays,
 			&difficultyBytes,
 			&window30Bytes,
 			&item.DataNotes,
@@ -153,6 +177,7 @@ func (r *Repository) LoadProfileAnalysisData(ctx context.Context, userID string)
 		SELECT
 			events.platform::text,
 			events.new_rating,
+			COALESCE(events.rank, 0),
 			events.rated_at
 		FROM rating_events events
 		INNER JOIN connected_profiles profiles
@@ -169,7 +194,7 @@ func (r *Repository) LoadProfileAnalysisData(ctx context.Context, userID string)
 
 	for ratingRows.Next() {
 		var event analysisRatingEvent
-		if err := ratingRows.Scan(&event.Platform, &event.NewRating, &event.RatedAt); err != nil {
+		if err := ratingRows.Scan(&event.Platform, &event.NewRating, &event.Rank, &event.RatedAt); err != nil {
 			return nil, fmt.Errorf("scan analysis rating row: %w", err)
 		}
 		data.Ratings = append(data.Ratings, event)
@@ -568,6 +593,9 @@ func decodeAnalysisContestRanking(payload []byte) analysisContestRanking {
 	return analysisContestRanking{
 		CurrentRating: firstJSONInt(raw, "currentRating", "rating"),
 		MaxRating:     firstJSONInt(raw, "maxRating", "highestRating", "dsaHighestRating"),
+		Rank:          firstJSONString(raw, "rank"),
+		MaxRank:       firstJSONString(raw, "maxRank"),
+		ContestCount:  intValue(firstJSONInt(raw, "contestCount")),
 	}
 }
 
@@ -603,6 +631,22 @@ func firstJSONInt(values map[string]json.RawMessage, keys ...string) *int {
 	}
 
 	return nil
+}
+
+func firstJSONString(values map[string]json.RawMessage, keys ...string) string {
+	for _, key := range keys {
+		value, ok := values[key]
+		if !ok || string(value) == "null" {
+			continue
+		}
+
+		var text string
+		if err := json.Unmarshal(value, &text); err == nil {
+			return strings.TrimSpace(text)
+		}
+	}
+
+	return ""
 }
 
 func (r *Repository) CodeforcesTagDistribution(ctx context.Context, userID string, limit int) (int, []TagCount, error) {

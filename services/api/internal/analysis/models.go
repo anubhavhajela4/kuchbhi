@@ -107,6 +107,9 @@ type PlatformAnalysis struct {
 	DataConfidence          string         `json:"dataConfidence"`
 	LastSyncedAt            *string        `json:"lastSyncedAt"`
 	TotalSolved             int            `json:"totalSolved"`
+	TotalAccepted           int            `json:"totalAccepted"`
+	TotalSubmissions        int            `json:"totalSubmissions"`
+	CareerActiveDays        int            `json:"careerActiveDays"`
 	EasySolved              int            `json:"easySolved"`
 	MediumSolved            int            `json:"mediumSolved"`
 	HardSolved              int            `json:"hardSolved"`
@@ -121,6 +124,9 @@ type PlatformAnalysis struct {
 	CurrentRating           *int           `json:"currentRating"`
 	MaxRating               *int           `json:"maxRating"`
 	RatingChange90          int            `json:"ratingChange90"`
+	ContestCount            int            `json:"contestCount"`
+	BestContestRank         *int           `json:"bestContestRank"`
+	AverageRecentRank       *float64       `json:"averageRecentRank"`
 	AvatarURL               string         `json:"avatarUrl"`
 	TopTopics               []TopicScore   `json:"topTopics"`
 	DifficultyMix           map[string]int `json:"difficultyMix"`
@@ -233,11 +239,13 @@ type RatingAnalysis struct {
 }
 
 type PlatformRatingSignal struct {
-	Platform      string `json:"platform"`
-	CurrentRating *int   `json:"currentRating"`
-	MaxRating     *int   `json:"maxRating"`
-	Change90Days  int    `json:"change90Days"`
-	ContestCount  int    `json:"contestCount"`
+	Platform          string   `json:"platform"`
+	CurrentRating     *int     `json:"currentRating"`
+	MaxRating         *int     `json:"maxRating"`
+	Change90Days      int      `json:"change90Days"`
+	ContestCount      int      `json:"contestCount"`
+	BestContestRank   *int     `json:"bestContestRank"`
+	AverageRecentRank *float64 `json:"averageRecentRank"`
 }
 
 type BenchmarkAnalysis struct {
@@ -350,6 +358,8 @@ type FlexCard struct {
 	PhotoAlt        string           `json:"photoAlt"`
 	AccentColor     string           `json:"accentColor"`
 	OverallScore    int              `json:"overallScore"`
+	FormScore       int              `json:"formScore"`
+	FormLabel       string           `json:"formLabel"`
 	RankLabel       string           `json:"rankLabel"`
 	Metrics         []FlexCardMetric `json:"metrics"`
 	Badges          []string         `json:"badges"`

@@ -702,6 +702,8 @@ export type FlexCard = {
   photoAlt: string;
   accentColor: string;
   overallScore: number;
+  formScore: number;
+  formLabel: string;
   rankLabel: string;
   metrics: FlexCardMetric[];
   badges: string[];

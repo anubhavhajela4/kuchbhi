@@ -81,8 +81,8 @@ function FlexCardArtifact({ card }: { card?: FlexCard | null }) {
   const rating = statValue(signatureStats, "rating", "Unrated");
   const solved = statValue(signatureStats, "solved", "0");
   const mainArena = statValue(signatureStats, "main arena", safeCard.primaryPlatform || "all");
-  const tier = safeCard.rankLabel || "Rookie card";
   const badge = flexCardBadge(safeCard, badges, rating);
+  const formScore = Math.max(0, Math.min(100, Math.round(safeCard.formScore ?? 0)));
   const canShowSyncedPhoto =
     Boolean(safeCard.photoUrl) && !photoFailed && !isGeneratedFlexPhoto(safeCard);
   const profilePhotoUrl = canShowSyncedPhoto
@@ -166,7 +166,7 @@ function FlexCardArtifact({ card }: { card?: FlexCard | null }) {
 
         <div className="absolute right-8 top-40 z-20 flex items-center gap-2 rounded-full border border-[#ffe77a]/50 bg-black/30 px-3 py-1 font-mono text-[9px] uppercase tracking-[0.14em] text-[#ffe77a]">
           <Crown className="h-3.5 w-3.5" aria-hidden="true" />
-          {tier}
+          form {formScore}
         </div>
 
         <div className="absolute bottom-0 right-3 top-[9%] w-[61%] overflow-hidden rounded-t-[34px]">
@@ -210,7 +210,7 @@ function FlexCardArtifact({ card }: { card?: FlexCard | null }) {
         <div className="mb-3 grid grid-cols-3 gap-2 text-center">
           <CardMiniStat label="solved" value={solved} />
           <CardMiniStat label="arena" value={mainArena} />
-          <CardMiniStat label="tier" value={tier} />
+          <CardMiniStat label="form" value={`${formScore}`} />
         </div>
 
         <div className="grid grid-cols-[minmax(0,0.93fr)_auto_minmax(0,1.07fr)] gap-4">
@@ -550,6 +550,7 @@ function metricAbbreviation(name: string) {
   if (normalized.includes("accuracy")) return "ACC";
   if (normalized.includes("consistency")) return "CON";
   if (normalized.includes("growth")) return "GRW";
+  if (normalized.includes("versatility")) return "VRS";
   if (normalized.includes("brains")) return "IQ";
   if (normalized.includes("power")) return "PWR";
   if (normalized.includes("speed")) return "SPD";
@@ -630,6 +631,8 @@ const fallbackFlexCard: FlexCard = {
   photoAlt: "Profile flex card visual",
   accentColor: "#2fd9f4",
   overallScore: 0,
+  formScore: 0,
+  formLabel: "raw",
   rankLabel: "Rookie card",
   metrics: [
     { name: "Speed", score: 0, label: "raw", detail: "No synced submissions yet" },
@@ -637,7 +640,7 @@ const fallbackFlexCard: FlexCard = {
     { name: "Consistency", score: 0, label: "raw", detail: "No active days yet" },
     { name: "Power", score: 0, label: "raw", detail: "No difficulty evidence yet" },
     { name: "Brains", score: 0, label: "raw", detail: "No topic evidence yet" },
-    { name: "Growth", score: 0, label: "raw", detail: "No rating evidence yet" },
+    { name: "Versatility", score: 0, label: "raw", detail: "No cross-topic evidence yet" },
   ],
   badges: ["sync data needed"],
   signatureStats: [

@@ -102,6 +102,121 @@ func TestBuildProfileAnalysisUsesSyncedPlatformEvidence(t *testing.T) {
 	}
 }
 
+func TestFlexCardScoringSeparatesCareerStrengthFromRecentForm(t *testing.T) {
+	now := time.Date(2026, 6, 12, 12, 0, 0, 0, time.UTC)
+
+	elite := buildProfileAnalysis(&profileAnalysisData{
+		Platforms: []platformAnalysisData{
+			{
+				Platform:         "codeforces",
+				Handle:           "tourist",
+				Status:           "active",
+				DataConfidence:   "high",
+				TotalSolved:      2600,
+				TotalAccepted:    2400,
+				TotalSubmissions: 3600,
+				CareerActiveDays: 820,
+				EasySolved:       350,
+				MediumSolved:     980,
+				HardSolved:       1270,
+				TopicStats: []analysisTopicStat{
+					{Name: "math", Solved: 420},
+					{Name: "constructive algorithms", Solved: 380},
+					{Name: "dynamic programming", Solved: 330},
+					{Name: "graphs", Solved: 260},
+					{Name: "data structures", Solved: 240},
+				},
+				ContestRanking: analysisContestRanking{CurrentRating: intPtr(3428), MaxRating: intPtr(4009), ContestCount: 303},
+				Window30Days:   profilesync.ActivityWindow{},
+			},
+		},
+		Ratings: touristLikeRatingEvents(now),
+	}, now, "codeforces")
+
+	if elite.FlexCard.OverallScore < 98 {
+		t.Fatalf("expected tourist-like career OVR to stay elite, got card=%#v", elite.FlexCard)
+	}
+	if elite.FlexCard.FormScore >= 35 {
+		t.Fatalf("expected inactive elite form to stay low, got %d", elite.FlexCard.FormScore)
+	}
+	if scoreForMetric(elite.FlexCard, "Speed") < 85 {
+		t.Fatalf("expected elite contest ranks to produce high speed, got %#v", elite.FlexCard.Metrics)
+	}
+	if scoreForMetric(elite.FlexCard, "Consistency") < 80 {
+		t.Fatalf("expected career active days and contests to produce strong consistency, got %#v", elite.FlexCard.Metrics)
+	}
+
+	activeSpecialist := buildProfileAnalysis(&profileAnalysisData{
+		Platforms: []platformAnalysisData{
+			{
+				Platform:         "codeforces",
+				Handle:           "active1600",
+				Status:           "active",
+				DataConfidence:   "high",
+				TotalSolved:      360,
+				TotalAccepted:    330,
+				TotalSubmissions: 520,
+				CareerActiveDays: 140,
+				EasySolved:       120,
+				MediumSolved:     190,
+				HardSolved:       50,
+				TopicStats: []analysisTopicStat{
+					{Name: "implementation", Solved: 95},
+					{Name: "greedy", Solved: 75},
+					{Name: "binary search", Solved: 48},
+					{Name: "dynamic programming", Solved: 42},
+				},
+				ContestRanking: analysisContestRanking{CurrentRating: intPtr(1600), MaxRating: intPtr(1700), ContestCount: 42},
+				Window30Days: profilesync.ActivityWindow{
+					ActiveDays:          18,
+					AcceptedSubmissions: 72,
+					Submissions:         105,
+					CurrentStreakDays:   5,
+					DailyActivity:       activeDailyActivity(now, 18, 6, 4),
+				},
+			},
+		},
+		Ratings: activeSpecialistRatingEvents(now),
+	}, now, "codeforces")
+
+	if activeSpecialist.FlexCard.OverallScore < 58 || activeSpecialist.FlexCard.OverallScore > 82 {
+		t.Fatalf("expected active 1600-ish user to land in a mid/high band, got card=%#v", activeSpecialist.FlexCard)
+	}
+	if activeSpecialist.FlexCard.FormScore < 70 {
+		t.Fatalf("expected recent activity to produce strong form, got %d", activeSpecialist.FlexCard.FormScore)
+	}
+
+	beginner := buildProfileAnalysis(&profileAnalysisData{
+		Platforms: []platformAnalysisData{
+			{
+				Platform:         "codeforces",
+				Handle:           "beginner",
+				Status:           "active",
+				DataConfidence:   "medium",
+				TotalSolved:      25,
+				TotalAccepted:    22,
+				TotalSubmissions: 70,
+				CareerActiveDays: 12,
+				EasySolved:       20,
+				MediumSolved:     5,
+				TopicStats:       []analysisTopicStat{{Name: "implementation", Solved: 14}},
+				ContestRanking:   analysisContestRanking{CurrentRating: intPtr(900), MaxRating: intPtr(1050), ContestCount: 4},
+				Window30Days:     profilesync.ActivityWindow{},
+			},
+		},
+		Ratings: []analysisRatingEvent{
+			{Platform: "codeforces", NewRating: 900, Rank: 8000, RatedAt: now.AddDate(0, -4, 0)},
+		},
+	}, now, "codeforces")
+
+	if beginner.FlexCard.OverallScore >= 50 {
+		t.Fatalf("expected low-rated inactive beginner OVR to stay modest, got card=%#v", beginner.FlexCard)
+	}
+	if beginner.FlexCard.FormScore >= 25 {
+		t.Fatalf("expected low-rated inactive beginner form to stay low, got %d", beginner.FlexCard.FormScore)
+	}
+}
+
 func TestBuildProfileAnalysisSupportsModeFilteringAndAggregateRatingPriority(t *testing.T) {
 	now := time.Date(2026, 5, 14, 12, 0, 0, 0, time.UTC)
 	codeforcesRating := 1300
@@ -461,6 +576,71 @@ func TestApplyAICoachDoesNotOverwritePersistedFlexCard(t *testing.T) {
 	if result.FlexCard.Title != "Stable Card" || result.FlexCard.Trait != "Saved Trait" || result.FlexCard.Tagline != "Saved tagline." || result.FlexCard.Source != "persisted" {
 		t.Fatalf("expected persisted flex card copy to remain stable, got %#v", result.FlexCard)
 	}
+}
+
+func intPtr(value int) *int {
+	return &value
+}
+
+func scoreForMetric(card FlexCard, name string) int {
+	for _, metric := range card.Metrics {
+		if metric.Name == name {
+			return metric.Score
+		}
+	}
+	return 0
+}
+
+func touristLikeRatingEvents(now time.Time) []analysisRatingEvent {
+	events := make([]analysisRatingEvent, 0, 303)
+	for index := 0; index < 303; index++ {
+		rating := 1700 + index*6
+		rank := 35
+		if index%9 == 0 {
+			rank = 1
+		} else if index > 282 {
+			rank = 10
+		}
+		events = append(events, analysisRatingEvent{
+			Platform:  "codeforces",
+			NewRating: rating,
+			Rank:      rank,
+			RatedAt:   now.AddDate(-8, 0, index),
+		})
+	}
+	events[250].NewRating = 4009
+	events[len(events)-1].NewRating = 3428
+	events[len(events)-1].RatedAt = now.AddDate(0, 0, -120)
+	return events
+}
+
+func activeSpecialistRatingEvents(now time.Time) []analysisRatingEvent {
+	events := make([]analysisRatingEvent, 0, 42)
+	for index := 0; index < 42; index++ {
+		events = append(events, analysisRatingEvent{
+			Platform:  "codeforces",
+			NewRating: 1200 + index*10,
+			Rank:      500 - index*4,
+			RatedAt:   now.AddDate(0, -10, index*7),
+		})
+	}
+	events[33].NewRating = 1520
+	events[len(events)-1].NewRating = 1600
+	events[len(events)-1].Rank = 260
+	events[len(events)-1].RatedAt = now.AddDate(0, 0, -6)
+	return events
+}
+
+func activeDailyActivity(now time.Time, days int, submitted int, accepted int) []profilesync.DailyActivity {
+	activity := make([]profilesync.DailyActivity, 0, days)
+	for offset := days - 1; offset >= 0; offset-- {
+		activity = append(activity, profilesync.DailyActivity{
+			Date:      now.AddDate(0, 0, -offset).Format("2006-01-02"),
+			Submitted: submitted,
+			Accepted:  accepted,
+		})
+	}
+	return activity
 }
 
 func TestSoftAICoachErrorsDoNotReplaceDeterministicSignals(t *testing.T) {
