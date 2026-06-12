@@ -1,9 +1,34 @@
 package debugduel
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 )
+
+func TestSnapshotMatchEncodesEmptyCollectionsAsArrays(t *testing.T) {
+	snapshot := snapshotMatch(&MatchState{})
+
+	data, err := json.Marshal(snapshot)
+	if err != nil {
+		t.Fatalf("marshal snapshot: %v", err)
+	}
+
+	var payload map[string]any
+	if err := json.Unmarshal(data, &payload); err != nil {
+		t.Fatalf("decode snapshot: %v", err)
+	}
+
+	for _, field := range []string{"players", "rounds", "answers"} {
+		value, ok := payload[field].([]any)
+		if !ok {
+			t.Fatalf("expected %s to encode as an array, got %#v", field, payload[field])
+		}
+		if len(value) != 0 {
+			t.Fatalf("expected empty %s array, got %#v", field, value)
+		}
+	}
+}
 
 func TestCurrentRoundUsesFirstOpenedUnclosedRound(t *testing.T) {
 	now := time.Date(2026, 6, 8, 10, 0, 0, 0, time.UTC)

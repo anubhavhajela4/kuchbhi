@@ -1,14 +1,43 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"testing"
+	"time"
 
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/auth"
 	"github.com/anubhavhajela4/kuchbhi/services/api/internal/config"
 )
+
+func TestTimeoutExceptDebugDuelWebSocket(t *testing.T) {
+	handler := timeoutExceptDebugDuelWebSocket(time.Minute)(http.HandlerFunc(
+		func(w http.ResponseWriter, r *http.Request) {
+			_, hasDeadline := r.Context().Deadline()
+			if hasDeadline {
+				w.WriteHeader(http.StatusAccepted)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		},
+	))
+
+	normal := httptest.NewRecorder()
+	handler.ServeHTTP(normal, httptest.NewRequest(http.MethodGet, "/health", nil))
+	if normal.Code != http.StatusAccepted {
+		t.Fatalf("normal request status = %d, want %d", normal.Code, http.StatusAccepted)
+	}
+
+	websocket := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/debug-duel/ws/match-id", nil)
+	request = request.WithContext(context.Background())
+	handler.ServeHTTP(websocket, request)
+	if websocket.Code != http.StatusNoContent {
+		t.Fatalf("websocket request status = %d, want %d", websocket.Code, http.StatusNoContent)
+	}
+}
 
 func TestBuildOAuthDashboardRedirectPlacesTokenInFragment(t *testing.T) {
 	redirectURL, err := buildOAuthDashboardRedirect("http://localhost:3000", "jwt-token")

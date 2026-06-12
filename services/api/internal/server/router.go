@@ -61,7 +61,7 @@ func NewRouter(deps Dependencies) http.Handler {
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
 	r.Use(middleware.Recoverer)
-	r.Use(middleware.Timeout(120 * time.Second))
+	r.Use(timeoutExceptDebugDuelWebSocket(120 * time.Second))
 
 	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
 		respondJSON(w, http.StatusOK, map[string]string{
@@ -129,6 +129,19 @@ func NewRouter(deps Dependencies) http.Handler {
 	r.Get("/admin/api/tables/{table}/rows", handleAdminReadTable(deps))
 
 	return r
+}
+
+func timeoutExceptDebugDuelWebSocket(timeout time.Duration) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		timed := middleware.Timeout(timeout)(next)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasPrefix(r.URL.Path, "/debug-duel/ws/") {
+				next.ServeHTTP(w, r)
+				return
+			}
+			timed.ServeHTTP(w, r)
+		})
+	}
 }
 
 func handleCurrentUser(deps Dependencies) http.HandlerFunc {

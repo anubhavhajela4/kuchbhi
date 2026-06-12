@@ -247,26 +247,25 @@ func (s *Service) Submit(ctx context.Context, userID string, matchID string, req
 		return nil, err
 	}
 
+	if isComputerMatch(match) && !correct {
+		if _, _, botErr := s.repo.RecordAnswer(ctx, match, debugDuelComputerUserID, questionID, round.Question.CorrectOptionID, true); botErr != nil && !errors.Is(botErr, ErrRoundClosed) {
+			return nil, botErr
+		}
+	}
+
 	updatedMatch, err := s.repo.GetMatchByID(ctx, matchID)
 	if err != nil {
 		return nil, err
 	}
-	if isComputerMatch(updatedMatch) && !correct && updatedMatch.currentRound() != nil && updatedMatch.currentRound().QuestionID == questionID {
-		if _, _, botErr := s.repo.RecordAnswer(ctx, updatedMatch, debugDuelComputerUserID, questionID, round.Question.CorrectOptionID, true); botErr != nil && !errors.Is(botErr, ErrRoundClosed) {
-			return nil, botErr
+	matchNeedsFinish := updatedMatch.SecondsRemaining <= 0 || updatedMatch.currentRound() == nil
+	if matchNeedsFinish {
+		if err := s.maybeFinishMatch(ctx, updatedMatch); err != nil {
+			return nil, err
 		}
 		updatedMatch, err = s.repo.GetMatchByID(ctx, matchID)
 		if err != nil {
 			return nil, err
 		}
-	}
-
-	if err := s.maybeFinishMatch(ctx, updatedMatch); err != nil {
-		return nil, err
-	}
-	updatedMatch, err = s.repo.GetMatchByID(ctx, matchID)
-	if err != nil {
-		return nil, err
 	}
 	response := &SubmitResponse{Answer: *answer, Match: *snapshotMatch(updatedMatch)}
 	s.broadcastMatchEvent(updatedMatch, "answer_submitted", response)
@@ -485,9 +484,9 @@ func snapshotMatch(match *MatchState) *MatchSnapshot {
 		copy := *current
 		currentCopy = &copy
 	}
-	players := append([]PlayerSummary(nil), match.Players...)
-	rounds := append([]MatchRound(nil), match.Rounds...)
-	answers := append([]Answer(nil), match.Answers...)
+	players := append(make([]PlayerSummary, 0, len(match.Players)), match.Players...)
+	rounds := append(make([]MatchRound, 0, len(match.Rounds)), match.Rounds...)
+	answers := append(make([]Answer, 0, len(match.Answers)), match.Answers...)
 	scores := match.scores()
 	snapshot := &MatchSnapshot{
 		Match:        *match,
